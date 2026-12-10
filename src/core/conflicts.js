@@ -72,7 +72,7 @@ export function analyze(state, now, plan = buildPlan(state, now)) {
       warnings.push({
         id: `ev:${key}`, severity: missing ? 'warn' : 'info', examId: ex.id, date: inst.instanceDate,
         title: `${inst.title} liegt in der Lernphase für ${ex.subject}`,
-        text: `${fmtDayShort(inst.instanceDate)}${inst.start != null ? `, ${fmtTime(inst.start)}–${fmtTime(inst.end)}` : ''} · ${ex.kind} am ${fmtDayShort(ex.date)}.`,
+        text: `${fmtDayShort(inst.instanceDate)}${inst.start != null ? `, ${fmtTime(inst.start)}–${fmtTime(inst.end)}` : ''} · ${ex.kind} am ${fmtDayShort(ex.date)}`,
         suggestions: missing
           ? ['Verschiebe oder streiche den Termin, wenn möglich (siehe Hinweis zur Arbeit).']
           : [`Kein Problem: Die Lernzeit habe ich auf andere Tage gelegt.`],
@@ -112,7 +112,7 @@ export function analyze(state, now, plan = buildPlan(state, now)) {
         warnings.push({
           id: `overlap:${list[k - 1].id}:${list[k].id}:${date}`, severity: 'warn', date,
           title: `${list[k - 1].title} und ${list[k].title} überschneiden sich`,
-          text: `${fmtDayShort(date)}, ab ${fmtTime(list[k].start)} Uhr.`,
+          text: `${fmtDayShort(date)}, ab ${fmtTime(list[k].start)} Uhr`,
           suggestions: ['Einen der beiden Termine verschieben.'],
         });
       }

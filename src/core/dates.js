@@ -46,6 +46,11 @@ export function fmtDur(min) {
   const h = Math.floor(min / 60), m = min % 60;
   return m ? `${h} Std ${m} Min` : `${h} Std`;
 }
+export function fmtDurShort(min) {
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60), m = min % 60;
+  return m ? `${h} h ${m}` : `${h} h`;
+}
 export function fmtDayShort(iso) {
   const d = parseISO(iso);
   return `${WD_SHORT[weekday(iso) - 1]}, ${d.getDate()}.${d.getMonth() + 1}.`;
