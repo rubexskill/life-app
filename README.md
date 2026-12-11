@@ -31,6 +31,10 @@ Wenn sich eine Datei unter `src/` ändert: in `sw.js` die Liste `FILES` pflegen 
 * Blöcke 20–60 Min mit 5–10 Min Pause; Verstehen-Block 10–15 Min vor der nächsten Stunde; Wiederholung ca. 5 Min nach 1, 3, 7 Tagen.
 * Verpasstes zählt als „nicht gelernt“ und wird neu verteilt. Passt etwas nicht, wird gekürzt und gewarnt – nie Freizeit angetastet.
 
+## Lernplan einfügen (feste Blöcke)
+
+In einer Prüfung: „Lernplan einfügen“ → Liste mit `Datum  Uhrzeit von–bis  Block · Thema (Minuten)` einfügen (`src/core/studyplan.js`). Jede Zeile wird ein **fester Block** (der Planer verschiebt ihn nie), das Thema landet in der Themenliste, automatisch geplante Blöcke dieser Prüfung werden ersetzt, doppelt eingefügt wird nichts. Verpasste feste Blöcke werden zusätzlich nachgeholt.
+
 ## Material und Dateien
 
 Themenlisten und Material (PDFs, Blätter, Fotos, auch große Dateien, mehrere auf einmal) werden unverändert in IndexedDB auf dem Gerät gespeichert, nichts wird hochgeladen. Blöcke ohne Themenliste sind als „Themen fehlen noch“ gekennzeichnet.

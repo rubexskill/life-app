@@ -80,7 +80,7 @@ test('Start-Termine: werden eingetragen, nie doppelt, bestehende bleiben', () =>
   const out = runMigrations(normalizeState({ ...s, migrations: {} }));
   const inf = out.exams.filter((e) => e.subject === 'Informatik');
   assert.equal(inf.length, 1, 'Informatik nicht doppelt');
-  assert.equal(inf[0].id, 'mine'); assert.deepEqual(inf[0].topics, ['x']); assert.equal(inf[0].time, 7 * 60 + 45);
+  assert.equal(inf[0].id, 'mine'); assert.deepEqual(inf[0].topics.slice(0, 1), ['x']); assert.equal(inf[0].time, 7 * 60 + 45);
   assert.equal(out.exams.length, SEED_EXAMS.length);
   assert.equal(seedExams(out), 0, 'zweiter Lauf fügt nichts hinzu');
   const eng = out.exams.filter((e) => e.subject === 'Englisch');

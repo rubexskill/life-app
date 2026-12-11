@@ -57,7 +57,7 @@ export function plannerView(sub, navigate) {
         dayBlocks.length
           ? h('div', { class: 'list' }, dayBlocks.map((b) => h('button', { class: `row ${b.status} ${b.needsTopics ? 'pending' : ''}`, style: sc(b.subject), onclick: () => b.status === 'planned' && blockSheet(b) },
             h('span', { class: 'time' }, fmtTime(b.start)), h('span', { class: 'bar' }),
-            h('div', { class: 'grow' }, h('div', { class: 't' }, b.title), h('div', { class: 's' }, `${BLOCK_TYPES[b.type].label} · ${fmtDur(b.minutes)}${b.shortened ? ' · gekürzt' : ''}`)),
+            h('div', { class: 'grow' }, h('div', { class: 't' }, b.title), h('div', { class: 's' }, `${BLOCK_TYPES[b.type].label} · ${fmtDur(b.minutes)}${b.fixed ? ' · fest' : ''}${b.shortened ? ' · gekürzt' : ''}`)),
             b.status === 'done' ? h('span', { class: 'check' }, icon('check', 16)) : b.status === 'missed' ? h('span', { class: 'pill' }, 'neu geplant') : b.needsTopics ? h('span', { class: 'pill warn' }, 'Themen fehlen') : '')))
           : h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', {}, 'Frei'), 'An diesem Tag ist nichts zum Lernen geplant.')),
         warns.length ? [h('h2', {}, 'Hinweise', h('span', { class: 'sub' }, String(warns.length))), warns.map((w) => h('div', { class: `notice ${w.severity === 'info' ? 'info' : ''}` }, icon(w.severity === 'info' ? 'cal' : 'alert', 22),

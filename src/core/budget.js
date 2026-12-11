@@ -13,6 +13,13 @@ export const normalizeKind = (k) => (EXAM_KINDS[k] ? k : KIND_ALIASES[k] || 'Kla
 export function examBudget(state, exam) {
   const kind = normalizeKind(exam.kind);
   const def = EXAM_KINDS[kind];
+  if (exam.fixedPlan) {
+    const fixed = (state?.blocks || []).filter((b) => b.fixed && b.ref?.examId === exam.id);
+    const total = fixed.reduce((a, b) => a + b.minutes, 0);
+    const mock = fixed.filter((b) => b.type === 'mock').reduce((a, b) => a + b.minutes, 0);
+    return { kind, base: def.base, extra: 0, total, basics: total - mock, mock, reserve: 0, manual: true, fixedPlan: true,
+      label: `Aus deinem eingefügten Lernplan (${fixed.length} feste Blöcke)`, standard: round5(state?.settings?.examBase?.[kind] ?? def.base) };
+  }
   const base = state?.settings?.examBase?.[kind] ?? def.base;
   const n = exam.topics?.length || 0;
   const extra = Math.max(0, n - FREE_TOPICS) * EXTRA_PER_TOPIC;

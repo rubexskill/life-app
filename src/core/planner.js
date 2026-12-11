@@ -81,11 +81,15 @@ function makeDay(state, date, now, eventsByDate) {
   for (const l of state.timetable) if (l.day === wd) busy.push([l.start, l.end]);
   for (const e of eventsByDate.get(date) || []) busy.push([e.start ?? 0, e.end ?? 24 * 60]);
   let studiedToday = 0;
+  let fixedMin = 0;
   for (const b of state.blocks) {
     if (b.date !== date) continue;
     if (b.status === 'done' || b.status === 'running') {
       busy.push([b.start, b.end]);
       studiedToday += b.status === 'done' ? (b.actualMin ?? b.minutes) : b.minutes;
+    } else if (b.status === 'planned' && b.fixed) { // feste Blöcke bleiben genau dort, wo sie sind
+      busy.push([b.start, b.end]);
+      fixedMin += b.minutes;
     }
   }
 
@@ -101,7 +105,7 @@ function makeDay(state, date, now, eventsByDate) {
   }
   const freeTotal = sumLen(free);
   const maxStudy = wd >= 6 ? s.maxStudyWeekend : s.maxStudyWeekday;
-  const cap = Math.max(0, Math.min(freeTotal - leisure, maxStudy - studiedToday));
+  const cap = Math.max(0, Math.min(freeTotal - leisure, maxStudy - studiedToday - fixedMin));
   return {
     date, wd, free, cap, freeTotal, ws, we,
     capEff: Math.floor(cap * (1 - s.bufferShare)),
@@ -276,11 +280,15 @@ export function buildPlan(state, now) {
   for (const exam of exams) {
     const budget = examBudget(state, exam);
     const kind = EXAM_KINDS[budget.kind];
-    const basicsNeed = budget.basics - doneMin('basics', 'examId', exam.id);
-    const mockNeed = budget.mock - doneMin('mock', 'examId', exam.id);
-    const reserveNeed = doneMin('reserve', 'examId', exam.id) > 0 ? 0 : budget.reserve;
+    // Fester Lernplan (vom Nutzer eingefügt): nichts neu verteilen. Nur Verpasstes aus festen Blöcken wird nachgeholt.
+    const fixedPlan = !!exam.fixedPlan;
+    const missedFixed = state.blocks.filter((b) => b.fixed && b.status === 'missed' && b.ref?.examId === exam.id).reduce((a, b) => a + b.minutes, 0);
+    const doneCatchUp = state.blocks.filter((b) => !b.fixed && b.status === 'done' && b.ref?.examId === exam.id && (b.type === 'basics' || b.type === 'mock')).reduce((a, b) => a + (b.actualMin ?? b.minutes), 0);
+    const basicsNeed = fixedPlan ? Math.max(0, missedFixed - doneCatchUp) : budget.basics - doneMin('basics', 'examId', exam.id);
+    const mockNeed = fixedPlan ? 0 : budget.mock - doneMin('mock', 'examId', exam.id);
+    const reserveNeed = fixedPlan ? 0 : doneMin('reserve', 'examId', exam.id) > 0 ? 0 : budget.reserve;
     const openMistakes = state.mistakes.filter((m) => m.subject === exam.subject && !m.mastered).length;
-    const errNeed = openMistakes > 0
+    const errNeed = fixedPlan ? 0 : openMistakes > 0
       ? Math.max(0, Math.min(30, Math.max(15, round5(openMistakes * 3))) - doneMin('errors', 'examId', exam.id))
       : 0;
 
@@ -407,7 +415,7 @@ export function buildPlan(state, now) {
 /** Plant neu: behält alles außer "geplant", ersetzt die Zukunft. Verändert state. */
 export function replan(state, now) {
   const plan = buildPlan(state, now);
-  state.blocks = state.blocks.filter((b) => b.status !== 'planned').concat(plan.blocks);
+  state.blocks = state.blocks.filter((b) => b.status !== 'planned' || b.fixed).concat(plan.blocks);
   state.plan = { shortfalls: plan.shortfalls, notes: plan.notes, at: `${now.date}T${now.minutes}` };
   return plan;
 }

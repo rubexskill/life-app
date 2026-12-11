@@ -3,9 +3,9 @@ import {
   h, icon,
 } from './dom.js';
 import {
-  EXAM_KIND_NAMES, BLOCK_TYPES, newExam, ensureSubject, subjectNames, uid, nowParts, addDays, fmtTime, parseTime,
+  EXAM_KIND_NAMES, BLOCK_TYPES, newExam, ensureSubject, subjectNames, uid, nowParts, addDays, fmtTime, parseTime, fmtDayShort,
   fmtDayLong, fmtDur, analyzeLessonNotes, explainTopic, buildStudyContent, AI_LABEL, addMistake, answerMistake,
-  practiceSet, subjectColor, examBudget,
+  practiceSet, subjectColor, examBudget, parseStudyPlan, applyStudyPlan,
 } from '../core/index.js';
 import { getState, update } from '../store.js';
 import { saveImageFile, getImage, saveFiles, deleteFile, openFile, fmtSize } from '../platform/storage.js';
@@ -143,14 +143,14 @@ export function examForm(exam) {
       const own = mode.get() === 'own';
       mins.parentNode && (mins.parentNode.hidden = !own);
       const lines = topics.value.split('\n').map((x) => x.trim()).filter(Boolean);
-      const b = examBudget(getState(), { kind: kind.get(), topics: lines, topicFiles: topicFiles.get(), studyMin: own ? +mins.value || null : null });
+      const b = examBudget(getState(), { id: exam?.id, fixedPlan: exam?.fixedPlan, kind: kind.get(), topics: lines, topicFiles: topicFiles.get(), studyMin: own ? +mins.value || null : null });
       const row = (l, v) => h('div', { class: 'brow' }, h('span', {}, l), h('b', {}, fmtDur(v)));
       box.replaceChildren(
         h('div', { class: 'eyebrow' }, 'Geplante Lernzeit'),
         h('div', { class: 'count-sm' }, fmtDur(b.total)),
         h('p', { class: 'muted small', style: { margin: '2px 0 10px' } }, b.label + (b.manual ? ` (Standard wäre ${fmtDur(b.standard)})` : '')),
-        row('Grundlagen', b.basics), b.mock ? row('Probearbeit', b.mock) : '', row('Reserve vor der Prüfung', b.reserve),
-        h('p', { class: 'hint', style: { margin: '8px 0 0' } }, 'Dazu kommt die Fehler-Kartei, wenn es Karten gibt. Je mehr Themen, desto mehr Zeit (ab dem 5. Thema +20 Min je Thema). Den Standard je Art änderst du in den Einstellungen.'));
+        row('Grundlagen', b.basics), b.mock ? row('Probearbeit', b.mock) : '', b.reserve ? row('Reserve vor der Prüfung', b.reserve) : '',
+        b.fixedPlan ? h('p', { class: 'hint', style: { margin: '8px 0 0' } }, 'Alle Blöcke liegen fest auf deinen Zeiten, der Planer verschiebt sie nicht. Verpasstes aus dem Plan hole ich zusätzlich nach.') : h('p', { class: 'hint', style: { margin: '8px 0 0' } }, 'Dazu kommt die Fehler-Kartei, wenn es Karten gibt. Je mehr Themen, desto mehr Zeit (ab dem 5. Thema +20 Min je Thema). Den Standard je Art änderst du in den Einstellungen.'));
     };
     topics.addEventListener('input', refresh);
 
@@ -171,7 +171,20 @@ export function examForm(exam) {
       field('Material', materials),
       exam?.material ? h('p', { class: 'hint' }, `Frühere Notiz: ${exam.material}`) : '',
       h('p', { class: 'hint' }, 'Dateien bleiben auf deinem Gerät (nichts wird hochgeladen). ', aiPill(), ' später: Themen und Zeit automatisch aus den Dateien ableiten.'),
-      h('h2', {}, 'Lernzeit'), box, h('div', { style: { height: '10px' } }), field('Wie?', mode), minsField,
+      h('h2', {}, 'Lernzeit'), box,
+      ...(exam?.fixedPlan ? [
+        h('div', { class: 'btnrow' }, h('button', { class: 'btn soft', type: 'button', onclick: () => { close(); studyPlanSheet(getState().exams.find((e) => e.id === exam.id)); } }, 'Lernplan ersetzen'),
+          h('button', { class: 'btn soft', type: 'button', onclick: () => {
+            if (!confirm('Festen Lernplan aufheben? Die festen Blöcke werden gelöscht und der Planer verteilt die Lernzeit automatisch neu.')) return;
+            saved = true;
+            update((s) => { const e = s.exams.find((x) => x.id === exam.id); e.fixedPlan = false; s.blocks = s.blocks.filter((b) => !(b.fixed && b.status === 'planned' && b.ref?.examId === exam.id)); });
+            close();
+          } }, 'Festen Plan aufheben')),
+      ] : [
+        h('div', { style: { height: '10px' } }), field('Wie?', mode), minsField,
+        exam ? h('button', { class: 'btn soft', type: 'button', style: { width: '100%', marginBottom: '14px' }, onclick: () => { close(); studyPlanSheet(getState().exams.find((e) => e.id === exam.id)); } }, icon('file', 18), 'Lernplan einfügen (Liste mit Zeiten)')
+          : h('p', { class: 'hint' }, 'Einen fertigen Lernplan als Text einfügen geht, sobald die Prüfung gespeichert ist.'),
+      ]),
       actions(close, () => {
         const name = subj.get();
         if (!name) { toast('Bitte ein Fach eintragen.'); return false; }
@@ -196,6 +209,42 @@ export function examForm(exam) {
     cleanup = () => { if (!saved) for (const id of [...topicFiles.added, ...materials.added]) deleteFile(id); };
     return out;
   }, () => cleanup());
+}
+
+// ---------- Lernplan einfügen ----------
+export function studyPlanSheet(exam) {
+  openSheet('Lernplan einfügen', (close) => {
+    const ta = area('', 'Fr 11.12. 18:00–19:05  Block 1 · Thema (65 Min)\nSa 12.12. 08:40–10:00  Block 2 · Thema (80 Min)', 9);
+    const preview = h('div');
+    const go = h('button', { class: 'btn primary big', type: 'button', disabled: true }, 'Eintragen');
+    let parsed = { items: [], problems: [] };
+    const refresh = () => {
+      parsed = parseStudyPlan(ta.value, { refDate: exam.date || nowParts().date });
+      const fatal = parsed.problems.some((p) => p.fatal);
+      go.disabled = !parsed.items.length || fatal;
+      const total = parsed.items.reduce((a, b) => a + b.minutes, 0);
+      preview.replaceChildren(
+        parsed.items.length ? h('div', { class: 'eyebrow', style: { margin: '4px 0 8px' } }, `${parsed.items.length} Blöcke · ${fmtDur(total)}`) : '',
+        parsed.items.length ? h('div', { class: 'list' }, parsed.items.map((it) => h('div', { class: 'row' },
+          h('div', { class: 'grow' }, h('div', { class: 't' }, it.title), h('div', { class: 's' }, `${fmtDayShort(it.date)} · ${fmtTime(it.start)}–${fmtTime(it.end)} · ${it.minutes} Min${it.type === 'mock' ? ' · Probearbeit' : ''}`))))) : '',
+        ...parsed.problems.map((p) => h('div', { class: 'notice', style: { marginTop: '10px', opacity: p.fatal ? 1 : .8 } }, icon('alert', 20), h('div', {}, h('b', {}, p.line), h('p', {}, p.text)))));
+    };
+    ta.addEventListener('input', refresh);
+    go.addEventListener('click', () => {
+      let res;
+      update((s) => { res = applyStudyPlan(s, s.exams.find((e) => e.id === exam.id), parsed.items, nowParts()); });
+      const parts = [`${res.created} feste Blöcke`, res.topicsAdded ? `${res.topicsAdded} neue Themen` : '', res.removedAuto ? `${res.removedAuto} Platzhalter-Blöcke ersetzt` : '',
+        res.skippedPast.length ? `${res.skippedPast.length} schon vorbei, übersprungen` : '', res.skippedExisting.length ? `${res.skippedExisting.length} gab es schon` : ''].filter(Boolean);
+      toast(`${exam.subject}: ${parts.join(' · ')}`, 7000);
+      close();
+    });
+    return [
+      h('p', { class: 'muted', style: { marginTop: '-8px' } }, `Kopiere deine Liste hier rein: Datum, Uhrzeit von–bis, Block, Minuten. Jede Zeile wird ein fester Block für ${exam.subject}, das Thema kommt in die Themenliste.`),
+      field('Lernplan', ta),
+      h('p', { class: 'hint' }, 'Feste Blöcke verschiebt der Planer nie. Pausen sind die Lücken zwischen den Blöcken. Bisher automatisch geplante (Platzhalter-)Blöcke dieser Prüfung werden ersetzt. Zweimal einfügen legt nichts doppelt an. ', aiPill(), ' später: Plan aus Dateien automatisch erstellen.'),
+      preview, go,
+    ];
+  });
 }
 
 // ---------- Note nach der Arbeit ----------

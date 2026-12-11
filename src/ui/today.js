@@ -150,7 +150,7 @@ export function todayView() {
             : h('span', { class: 'muted small' }, fmtDur(b.minutes));
     return h('button', { class: `row ${state} ${b.needsTopics ? 'pending' : ''}`, style: sc(b), onclick: () => (state === 'planned' || state === 'running') && blockSheet(b) },
       h('span', { class: 'time' }, fmtTime(b.start)), h('span', { class: 'bar' }),
-      h('div', { class: 'grow' }, h('div', { class: 't' }, b.title), h('div', { class: 's' }, `${b.subject} · ${BLOCK_TYPES[b.type].label}${b.needsTopics ? ' · Platzhalter' : ''}`)), tag);
+      h('div', { class: 'grow' }, h('div', { class: 't' }, b.title), h('div', { class: 's' }, `${b.subject} · ${BLOCK_TYPES[b.type].label}${b.fixed ? ' · fest' : ''}${b.needsTopics ? ' · Platzhalter' : ''}`)), tag);
   }
 
   function notice(w) {

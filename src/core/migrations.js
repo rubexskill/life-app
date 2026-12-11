@@ -1,6 +1,8 @@
 // Anpassungen alter Daten und einmalig einzutragende Termine.
 import { normalizeKind } from './budget.js';
 import { ensureSubject, uid } from './model.js';
+import { nowParts } from './dates.js';
+import { parseStudyPlan, applyStudyPlan } from './studyplan.js';
 
 /** Termine, die einmalig auf jedem Gerät ergänzt werden (ohne Doppelte). date:null = Termin noch offen. */
 export const SEED_EXAMS = [
@@ -11,6 +13,20 @@ export const SEED_EXAMS = [
   { subject: 'Englisch',   kind: 'Klausur', date: null,         time: null, note: 'Nachschreiben' },
 ];
 const SEED_FLAG = 'seedExams202612';
+
+/** Dein Lernplan für die Informatik-Klausur (Di 15.12.2026): feste Blöcke, werden einmalig eingetragen. */
+export const INFORMATIK_PLAN = `Fr 11.12. 18:00–19:05  Block 1 · Datenbank-Grundlagen + Normalisierung (65 Min)
+Sa 12.12. 08:40–10:00  Block 2 · ERM + Kardinalitäten + Relationenmodell (80 Min)
+Sa 12.12. 10:10–11:00  Block 3 · SQL Grundlagen, Operatoren, Sortierung (50 Min)
+Sa 12.12. 11:10–12:20  Block 4 · SQL Joins + Aggregation (70 Min)
+So 13.12. 10:25–11:30  Block 5 · Zahlensysteme + Zweierkomplement (65 Min)
+So 13.12. 11:40–12:40  Block 6 · Huffman-Codierung (60 Min)
+So 13.12. 14:00–14:50  Block 7 · Unicode + UTF-8 (50 Min)
+So 13.12. 15:05–16:25  Block 8 · Algorithmen, Struktogramm, Java (80 Min)
+So 13.12. 16:40–17:10  Block 9 · Klausur-Mix / Schwachstellen (30 Min)
+Mo 14.12. 17:40–19:10  Block 10 · Probeklausur (90 Min)
+Mo 14.12. 19:40–20:20  Block 11 · Auswertung + letzte Lücken (40 Min)`;
+const PLAN_FLAG = 'seedPlanInformatik202612';
 
 export function newExam(data) {
   return { id: uid('e'), subject: '', kind: 'Klausur', date: null, time: null, note: '', topics: [], topicFiles: [], materials: [], material: '', studyMin: null, result: null, ...data };
@@ -31,7 +47,7 @@ export function seedExams(state) {
 }
 
 /** Wird bei jedem Laden aufgerufen. Idempotent. */
-export function runMigrations(state) {
+export function runMigrations(state, now = nowParts()) {
   state.migrations ||= {};
   for (const e of state.exams) {
     e.kind = normalizeKind(e.kind);
@@ -41,5 +57,10 @@ export function runMigrations(state) {
     e.note ||= ''; e.material ||= ''; if (e.studyMin === undefined) e.studyMin = null;
   }
   if (!state.migrations[SEED_FLAG]) { seedExams(state); state.migrations[SEED_FLAG] = true; }
+  if (!state.migrations[PLAN_FLAG]) {
+    const exam = state.exams.find((e) => e.subject.toLowerCase() === 'informatik' && e.date === '2026-12-15');
+    if (exam) applyStudyPlan(state, exam, parseStudyPlan(INFORMATIK_PLAN, { refDate: exam.date }).items, now);
+    state.migrations[PLAN_FLAG] = true;
+  }
   return state;
 }
