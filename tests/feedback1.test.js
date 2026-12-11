@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  EXAM_KIND_NAMES, examBudget, buildPlan, normalizeState, runMigrations, seedExams, createState, getPrompts, analyze, SEED_EXAMS,
+  EXAM_KIND_NAMES, examBudget, hasPlan, buildPlan, normalizeState, runMigrations, seedExams, createState, getPrompts, analyze, SEED_EXAMS,
 } from '../src/core/index.js';
 import { baseState, addExam, now } from './helpers.js';
 
@@ -49,13 +49,49 @@ test('Geplante Lernzeit entspricht der angezeigten Lernzeit (eigene Festlegung w
   assert.ok(sum >= bud.total - 40, `geplant ${sum} nahe am Budget ${bud.total}`);
 });
 
-test('Blöcke ohne Themen sind markiert; mit Themen nicht', () => {
+test('Ohne Plan keine Blöcke: Prüfung ohne Themen bekommt nichts eingeplant; mit Themen schon', () => {
   const s = baseState(); const e = addExam(s, { topics: [] });
-  const blocks = buildPlan(s, now()).blocks.filter((b) => b.ref?.examId === e.id);
-  const basics = blocks.filter((b) => b.type === 'basics');
-  assert.ok(basics.length && basics.every((b) => b.needsTopics));
+  assert.equal(hasPlan(e), false);
+  assert.equal(buildPlan(s, now()).blocks.filter((b) => b.ref?.examId === e.id).length, 0);
   e.topics = ['Brüche', 'Dreisatz'];
-  assert.ok(buildPlan(s, now()).blocks.filter((b) => b.type === 'basics').every((b) => !b.needsTopics));
+  assert.equal(hasPlan(e), true);
+  const blocks = buildPlan(s, now()).blocks.filter((b) => b.ref?.examId === e.id);
+  assert.ok(blocks.length > 0 && blocks.every((b) => !b.needsTopics));
+});
+
+test('Keine Zeit-wird-knapp-Warnung ohne Plan', () => {
+  const s = baseState(); s.settings.leisureWeekMin = 7 * 6 * 60;
+  const e = addExam(s, { topics: [], date: '2024-12-13' });
+  assert.ok(!analyze(s, now()).warnings.some((w) => /knapp/.test(w.title)));
+  e.topics = ['A', 'B'];
+  assert.ok(analyze(s, now()).warnings.some((w) => /knapp/.test(w.title)), 'mit Plan, der nicht reinpasst: Warnung');
+});
+
+test('Rückfrage „Was kommt dran?“ verschwindet mit eingefügtem Lernplan', () => {
+  const s = baseState();
+  const e = addExam(s, { topics: [], date: '2024-12-16', material: '' });
+  assert.ok(getPrompts(s, now()).some((p) => p.kind === 'topics'));
+  e.fixedPlan = true;
+  assert.ok(!getPrompts(s, now()).some((p) => p.kind === 'topics'));
+});
+
+test('Aufräumen: alte Platzhalter- und „neu geplant“-Blöcke von Prüfungen werden einmalig gelöscht, Erledigtes und feste Blöcke bleiben', () => {
+  const raw = createState(); raw.migrations = { seedExams202612: true, seedPlanInformatik202612: true };
+  raw.exams.push({ id: 'w', subject: 'Wirtschaft', kind: 'Klausur', date: '2026-12-17', topics: [] });
+  const blk = (id, status, extra = {}) => ({ id, date: '2026-12-11', start: 900, end: 945, minutes: 45, status, type: 'basics', subject: 'Wirtschaft', title: 't', ref: { examId: 'w' }, ...extra });
+  raw.blocks.push(blk('ph', 'planned', { needsTopics: true }), blk('m1', 'missed'), blk('m2', 'missed', { fixed: true }), blk('d', 'done'), blk('f', 'planned', { fixed: true }),
+    { id: 'hw', date: '2026-12-11', start: 1000, end: 1020, minutes: 20, status: 'missed', type: 'homework', subject: 'Deutsch', title: 'x', ref: { hwId: 'h' } });
+  const s = runMigrations(normalizeState(raw), now());
+  assert.deepEqual(s.blocks.map((b) => b.id).sort(), ['d', 'f', 'hw']);
+  runMigrations(s, now());
+  assert.equal(s.blocks.length, 3, 'zweiter Lauf ändert nichts');
+});
+
+test('„Klassenarbeit“ wird überall im Text durch „Klausur“ ersetzt', () => {
+  const raw = createState(); raw.migrations = { seedExams202612: true, seedPlanInformatik202612: true, cleanPlaceholders202612b: true };
+  raw.exams.push({ id: 'x', subject: 'Mathe', kind: 'Klassenarbeit', date: '2026-12-20', topics: ['Klassenarbeit-Stoff'], note: 'Nachschreiben der Klassenarbeit', material: 'alte Klassenarbeiten' });
+  const e = runMigrations(normalizeState(raw), now()).exams[0];
+  assert.equal(e.kind, 'Klausur'); assert.equal(e.note, 'Nachschreiben der Klausur'); assert.equal(e.material, 'alte Klausuren'); assert.deepEqual(e.topics, ['Klausur-Stoff']);
 });
 
 test('Termine ohne Datum werden nicht geplant und stören nichts', () => {

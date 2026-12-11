@@ -16,7 +16,7 @@ import { addDays, diffDays, weekday, round5, ceil5 } from './dates.js';
 import {
   EXAM_KINDS, HORIZON_DAYS, MIN_BLOCK, MAX_BLOCK, BLOCK_TYPES,
 } from './config.js';
-import { examBudget } from './budget.js';
+import { examBudget, hasPlan } from './budget.js';
 import { uid } from './model.js';
 
 // ---------- Hilfen ----------
@@ -278,17 +278,16 @@ export function buildPlan(state, now) {
   // ===== 4) Arbeiten & Tests: Rückwärtsplanung =====
   const exams = state.exams.filter((e) => e.date && e.date > today).sort((a, b) => a.date.localeCompare(b.date));
   for (const exam of exams) {
+    // Lernblöcke gibt es nur mit Plan: entweder ein eingefügter Lernplan (feste Blöcke, hier nichts zu tun)
+    // oder eingetragene Themen (dann wird die Lernzeit verteilt). Ohne beides: keine Blöcke, nur ein Hinweis in der App.
+    if (!hasPlan(exam) || exam.fixedPlan) continue;
     const budget = examBudget(state, exam);
     const kind = EXAM_KINDS[budget.kind];
-    // Fester Lernplan (vom Nutzer eingefügt): nichts neu verteilen. Nur Verpasstes aus festen Blöcken wird nachgeholt.
-    const fixedPlan = !!exam.fixedPlan;
-    const missedFixed = state.blocks.filter((b) => b.fixed && b.status === 'missed' && b.ref?.examId === exam.id).reduce((a, b) => a + b.minutes, 0);
-    const doneCatchUp = state.blocks.filter((b) => !b.fixed && b.status === 'done' && b.ref?.examId === exam.id && (b.type === 'basics' || b.type === 'mock')).reduce((a, b) => a + (b.actualMin ?? b.minutes), 0);
-    const basicsNeed = fixedPlan ? Math.max(0, missedFixed - doneCatchUp) : budget.basics - doneMin('basics', 'examId', exam.id);
-    const mockNeed = fixedPlan ? 0 : budget.mock - doneMin('mock', 'examId', exam.id);
-    const reserveNeed = fixedPlan ? 0 : doneMin('reserve', 'examId', exam.id) > 0 ? 0 : budget.reserve;
+    const basicsNeed = budget.basics - doneMin('basics', 'examId', exam.id);
+    const mockNeed = budget.mock - doneMin('mock', 'examId', exam.id);
+    const reserveNeed = doneMin('reserve', 'examId', exam.id) > 0 ? 0 : budget.reserve;
     const openMistakes = state.mistakes.filter((m) => m.subject === exam.subject && !m.mastered).length;
-    const errNeed = fixedPlan ? 0 : openMistakes > 0
+    const errNeed = openMistakes > 0
       ? Math.max(0, Math.min(30, Math.max(15, round5(openMistakes * 3))) - doneMin('errors', 'examId', exam.id))
       : 0;
 
@@ -391,11 +390,10 @@ export function buildPlan(state, now) {
         else if (topics.length >= n) { const per = Math.ceil(topics.length / n); sl = topics.slice(i * per, i * per + per); if (!sl.length) sl = [topics[i % topics.length]]; }
         else sl = [topics[i % topics.length]]; // weniger Themen als Blöcke: Themen wiederholen sich (Vertiefen)
         b.topics = sl;
-        b.title = sl.length ? `${exam.subject}: ${sl.join(', ')}` : `Grundlagen · ${exam.subject}`; // Kennzeichnung läuft über needsTopics
-        if (!sl.length) b.needsTopics = true;
+        b.title = `${exam.subject}: ${sl.join(', ')}`;
       });
     }
-    for (const b of blocksOfExam.filter((x) => x.type === 'mock')) { b.topics = topics.slice(); if (!topics.length) b.needsTopics = true; }
+    for (const b of blocksOfExam.filter((x) => x.type === 'mock')) { b.topics = topics.slice(); }
 
     const missing = Math.max(0, basicsRem) + Math.max(0, mockRem) + Math.max(0, errRem) + reserveMissing;
     if (missing > 0) {

@@ -27,6 +27,15 @@ So 13.12. 16:40–17:10  Block 9 · Klausur-Mix / Schwachstellen (30 Min)
 Mo 14.12. 17:40–19:10  Block 10 · Probeklausur (90 Min)
 Mo 14.12. 19:40–20:20  Block 11 · Auswertung + letzte Lücken (40 Min)`;
 const PLAN_FLAG = 'seedPlanInformatik202612';
+const CLEAN_FLAG = 'cleanPlaceholders202612b';
+
+/** Ersetzt das alte Wort in allen Texten (Namen, Notizen, Titel). Schlüssel und IDs bleiben unberührt. */
+export function replaceLegacyWords(value) {
+  if (typeof value === 'string') return value.replace(/Klassenarbeiten/g, 'Klausuren').replace(/Klassenarbeit/g, 'Klausur');
+  if (Array.isArray(value)) { for (let i = 0; i < value.length; i++) value[i] = replaceLegacyWords(value[i]); return value; }
+  if (value && typeof value === 'object') { for (const k of Object.keys(value)) value[k] = replaceLegacyWords(value[k]); }
+  return value;
+}
 
 export function newExam(data) {
   return { id: uid('e'), subject: '', kind: 'Klausur', date: null, time: null, note: '', topics: [], topicFiles: [], materials: [], material: '', studyMin: null, result: null, ...data };
@@ -56,11 +65,19 @@ export function runMigrations(state, now = nowParts()) {
     if (e.time === undefined) e.time = null;
     e.note ||= ''; e.material ||= ''; if (e.studyMin === undefined) e.studyMin = null;
   }
+  replaceLegacyWords(state.exams); replaceLegacyWords(state.blocks); replaceLegacyWords(state.topics); replaceLegacyWords(state.events);
+  replaceLegacyWords(state.homework); replaceLegacyWords(state.mistakes); replaceLegacyWords(state.reviews); replaceLegacyWords(state.lessonLogs);
   if (!state.migrations[SEED_FLAG]) { seedExams(state); state.migrations[SEED_FLAG] = true; }
   if (!state.migrations[PLAN_FLAG]) {
     const exam = state.exams.find((e) => e.subject.toLowerCase() === 'informatik' && e.date === '2026-12-15');
     if (exam) applyStudyPlan(state, exam, parseStudyPlan(INFORMATIK_PLAN, { refDate: exam.date }).items, now);
     state.migrations[PLAN_FLAG] = true;
+  }
+  // Einmalig: alle bisherigen automatischen Platzhalter-/"neu geplant"-Blöcke von Prüfungen löschen.
+  // Erledigte und laufende Blöcke sowie noch offene feste Blöcke bleiben.
+  if (!state.migrations[CLEAN_FLAG]) {
+    state.blocks = state.blocks.filter((b) => !b.ref?.examId || b.status === 'done' || b.status === 'running' || (b.status === 'planned' && b.fixed));
+    state.migrations[CLEAN_FLAG] = true;
   }
   return state;
 }

@@ -66,7 +66,7 @@ test('Andere Prüfungen werden um die festen Blöcke herum geplant (keine Übers
   for (const b of s.blocks.filter((x) => !x.fixed && x.status === 'planned')) {
     for (const f of fixed) assert.ok(!(b.date === f.date && b.start < f.end && f.start < b.end), `${b.title} überschneidet ${f.title}`);
   }
-  assert.ok(s.blocks.some((b) => b.subject === 'Wirtschaft'));
+  assert.ok(s.blocks.some((b) => b.subject === 'Wirtschaft'), 'Wirtschaft hat Themen und wird geplant');
 });
 
 test('Mehrfaches Neuplanen verschiebt feste Blöcke nie', () => {
@@ -77,19 +77,15 @@ test('Mehrfaches Neuplanen verschiebt feste Blöcke nie', () => {
   assert.equal(snap(), a);
 });
 
-test('Verpasster fester Block: Minuten werden zusätzlich nachgeholt, Rest bleibt', () => {
+test('Verpasster fester Block: bleibt stehen, es entstehen keine automatischen Ersatzblöcke', () => {
   const s = baseState(); const e = mkInf(s);
   applyStudyPlan(s, e, parseStudyPlan(INFORMATIK_PLAN, { refDate: e.date }).items, NOW);
   replan(s, NOW);
   markMissed(s, { date: '2026-12-11', minutes: 19 * 60 }); // Block 1 (18:00) nicht gestartet
-  const missed = s.blocks.find((b) => b.status === 'missed');
-  assert.equal(missed.minutes, 65);
-  const catchUp = s.blocks.filter((b) => b.ref?.examId === e.id && b.status === 'planned' && !b.fixed);
-  const got = catchUp.reduce((a, b) => a + b.minutes, 0);
-  const missing = s.plan.shortfalls.find((x) => x.examId === e.id)?.missing || 0;
-  assert.ok(got > 0, 'es wird etwas nachgeholt');
-  assert.equal(got + missing, 65, 'Rest wird als fehlende Zeit gemeldet statt in die Freizeit gequetscht');
+  assert.equal(s.blocks.find((b) => b.status === 'missed').minutes, 65);
+  assert.equal(s.blocks.filter((b) => !b.fixed && b.ref?.examId === e.id).length, 0, 'nichts automatisch');
   assert.equal(s.blocks.filter((b) => b.fixed && b.status === 'planned').length, 10);
+  assert.deepEqual(s.plan.shortfalls, []);
 });
 
 test('Start-Eintrag: Informatik-Plan kommt einmalig aufs Gerät, Altbestand bleibt ohne Doppelte', () => {

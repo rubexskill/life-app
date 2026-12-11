@@ -5,6 +5,9 @@ import { round5 } from './dates.js';
 export const KIND_ALIASES = { Klassenarbeit: 'Klausur', Vokabeltest: 'Test' };
 export const normalizeKind = (k) => (EXAM_KINDS[k] ? k : KIND_ALIASES[k] || 'Klausur');
 
+/** Hat die Prüfung einen Plan? Ja, wenn ein Lernplan eingefügt wurde oder Themen eingetragen sind (dann wird die Lernzeit verteilt). */
+export const hasPlan = (exam) => !!(exam.fixedPlan || exam.topics?.length);
+
 /**
  * Lernzeit einer Prüfung.
  * Reihenfolge: eigene Festlegung der Prüfung → Standard der Art (aus den Einstellungen) + Zuschlag je Thema.

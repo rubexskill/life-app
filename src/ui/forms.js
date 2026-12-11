@@ -144,13 +144,14 @@ export function examForm(exam) {
       mins.parentNode && (mins.parentNode.hidden = !own);
       const lines = topics.value.split('\n').map((x) => x.trim()).filter(Boolean);
       const b = examBudget(getState(), { id: exam?.id, fixedPlan: exam?.fixedPlan, kind: kind.get(), topics: lines, topicFiles: topicFiles.get(), studyMin: own ? +mins.value || null : null });
+      const planNow = !!exam?.fixedPlan || lines.length > 0;
       const row = (l, v) => h('div', { class: 'brow' }, h('span', {}, l), h('b', {}, fmtDur(v)));
       box.replaceChildren(
         h('div', { class: 'eyebrow' }, 'Geplante Lernzeit'),
         h('div', { class: 'count-sm' }, fmtDur(b.total)),
-        h('p', { class: 'muted small', style: { margin: '2px 0 10px' } }, b.label + (b.manual ? ` (Standard wäre ${fmtDur(b.standard)})` : '')),
+        h('p', { class: 'muted small', style: { margin: '2px 0 10px' } }, (planNow ? b.label + (b.manual && !b.fixedPlan ? ` (Standard wäre ${fmtDur(b.standard)})` : '') : `So viel würde ich einplanen: ${b.label}.`)),
         row('Grundlagen', b.basics), b.mock ? row('Probearbeit', b.mock) : '', b.reserve ? row('Reserve vor der Prüfung', b.reserve) : '',
-        b.fixedPlan ? h('p', { class: 'hint', style: { margin: '8px 0 0' } }, 'Alle Blöcke liegen fest auf deinen Zeiten, der Planer verschiebt sie nicht. Verpasstes aus dem Plan hole ich zusätzlich nach.') : h('p', { class: 'hint', style: { margin: '8px 0 0' } }, 'Dazu kommt die Fehler-Kartei, wenn es Karten gibt. Je mehr Themen, desto mehr Zeit (ab dem 5. Thema +20 Min je Thema). Den Standard je Art änderst du in den Einstellungen.'));
+        !planNow ? h('p', { class: 'hint', style: { margin: '8px 0 0' } }, 'Noch ohne Themen gibt es keine Lernblöcke. Trag Themen ein (dann verteile ich diese Lernzeit auf deine freien Zeiten) oder füge einen fertigen Lernplan ein.') : b.fixedPlan ? h('p', { class: 'hint', style: { margin: '8px 0 0' } }, 'Alle Blöcke liegen fest auf deinen Zeiten, der Planer verschiebt sie nicht. Verpasstes aus dem Plan hole ich zusätzlich nach.') : h('p', { class: 'hint', style: { margin: '8px 0 0' } }, 'Dazu kommt die Fehler-Kartei, wenn es Karten gibt. Je mehr Themen, desto mehr Zeit (ab dem 5. Thema +20 Min je Thema). Den Standard je Art änderst du in den Einstellungen.'));
     };
     topics.addEventListener('input', refresh);
 
@@ -426,8 +427,7 @@ export async function blockSheet(block) {
     h('div', { class: 'eyebrow' }, `${block.subject} · ${fmtTime(block.start)}–${fmtTime(block.end)} · ${fmtDur(block.minutes)}`),
     h('p', { style: { fontWeight: 700, fontSize: '18px', margin: '6px 0 12px' } }, block.title),
     block.topics?.length ? h('div', { class: 'list' }, block.topics.map((t) => h('div', { class: 'row' }, h('span', { class: 'dot', style: { '--sc': `var(--c${subjectColor(st, block.subject)})` } }), h('div', { class: 'grow t' }, t)))) : '',
-    block.needsTopics ? h('div', { class: 'notice' }, icon('alert', 22), h('div', {}, h('b', {}, 'Themen fehlen noch'), h('p', {}, 'Ohne Themenliste ist das nur ein Platzhalter-Block. Trag die Themen ein oder lade die Liste als Datei oder Foto hoch.'),
-      h('button', { class: 'btn dark sm', style: { marginTop: '10px' }, onclick: () => { const ex = st.exams.find((e) => e.id === block.ref?.examId); if (ex) { close(); examForm(ex); } } }, 'Themen ergänzen'))) : '',
+
     block.type === 'reserve' ? h('p', { class: 'hint' }, 'Reserve: Hier holst du Verpasstes nach oder schließt Lücken. Ist alles geschafft, wiederhole locker.') : '',
     h('h2', {}, 'Vorschlag ', aiPill()),
     h('div', { class: 'card' }, h('ol', { style: { margin: 0, paddingLeft: '20px' } }, content.items.map((t) => h('li', { style: { margin: '6px 0' } }, t))), h('p', { class: 'muted small' }, content.note)),

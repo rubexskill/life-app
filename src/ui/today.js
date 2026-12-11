@@ -2,11 +2,11 @@
 import { h, icon } from './dom.js';
 import {
   nowParts, fmtDayLong, fmtTime, fmtDur, getPrompts, streak, startBlock, declineBlock, extendBlock, finishBlock,
-  subjectColor, BLOCK_TYPES, AI_LABEL, diffDays,
+  subjectColor, BLOCK_TYPES, AI_LABEL, diffDays, hasPlan, relDay,
 } from '../core/index.js';
 import { getState, update, tick, warnings } from '../store.js';
 import {
-  openSheet, blockSheet, practiceSheet, lessonLogForm, examForm, gradeForm, toast,
+  openSheet, blockSheet, practiceSheet, lessonLogForm, examForm, gradeForm, studyPlanSheet, toast,
 } from './forms.js';
 import { checkReminders } from '../platform/notify.js';
 import { go } from './router.js';
@@ -69,6 +69,14 @@ export function todayView() {
       if (warnings().length > warns.length) els.push(h('button', { class: 'btn sm soft', onclick: () => go('planner', 'plan') }, `Alle ${warnings().length} Hinweise ansehen`));
     }
 
+    // Prüfungen ohne Plan: nur ein ruhiger Hinweis, keine Blöcke
+    const noPlan = st.exams.filter((e) => e.date && e.date >= now.date && !hasPlan(e)).sort((a, b) => a.date.localeCompare(b.date));
+    if (noPlan.length) {
+      els.push(h('h2', {}, 'Noch ohne Lernplan'), h('div', { class: 'list' }, noPlan.map((e) => h('div', { class: 'row', style: { '--sc': `var(--c${subjectColor(st, e.subject)})` } },
+        h('span', { class: 'dot' }), h('div', { class: 'grow' }, h('div', { class: 't' }, `${e.subject}: noch kein Lernplan`), h('div', { class: 's' }, `${e.kind} · ${relDay(e.date, now.date)}`)),
+        h('button', { class: 'btn sm soft', onclick: () => studyPlanSheet(e) }, 'Lernplan einfügen')))));
+    }
+
     // Rückfragen
     const prompts = getPrompts(st, now);
     if (prompts.length) {
@@ -78,7 +86,7 @@ export function todayView() {
     // Tagesliste
     els.push(h('h2', {}, 'Heute', h('span', { class: 'sub' }, todays.length ? `${todays.filter((b) => b.status === 'done').length}/${todays.length} geschafft` : '')));
     if (todays.length) els.push(h('div', { class: 'list' }, todays.map((b) => blockRow(b, now))));
-    else els.push(h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', {}, 'Nichts geplant'), 'Trag eine Arbeit, Hausaufgabe oder den Stoff aus der Schule ein, dann plane ich los.')));
+    else els.push(h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', {}, 'Nichts geplant'), 'Füge bei einer Prüfung einen Lernplan ein oder trag Themen ein. Dann stehen hier deine Lernblöcke.')));
 
     // Schnellaktionen
     els.push(h('div', { class: 'btnrow' },
@@ -90,9 +98,8 @@ export function todayView() {
 
   // ----- Karten -----
   function heroTop(b, label) {
-    return [h('div', { class: 'eyebrow' }, b.needsTopics ? 'Themen fehlen noch' : label), h('h2', {}, b.title),
-      h('div', { class: 'meta' }, `${b.subject} · ${fmtTime(b.start)}–${fmtTime(b.end)} · ${fmtDur(b.minutes)}`),
-      b.needsTopics ? h('div', { class: 'pending-note' }, icon('alert', 16), 'Platzhalter-Block: Trag unter „Was tun?“ die Themen ein, dann wird er ein echter Lernblock.') : ''];
+    return [h('div', { class: 'eyebrow' }, label), h('h2', {}, b.title),
+      h('div', { class: 'meta' }, `${b.subject} · ${fmtTime(b.start)}–${fmtTime(b.end)} · ${fmtDur(b.minutes)}`)];
   }
   const sc = (b) => ({ '--sc': `var(--c${subjectColor(getState(), b.subject)})` });
 
@@ -145,12 +152,11 @@ export function todayView() {
     const state = b.status;
     const tag = state === 'done' ? h('span', { class: 'check' }, icon('check', 16))
       : state === 'running' ? h('span', { class: 'pill ok' }, 'läuft')
-        : state === 'missed' ? h('span', { class: 'pill' }, 'neu geplant')
-          : b.needsTopics ? h('span', { class: 'pill warn' }, 'Themen fehlen')
-            : h('span', { class: 'muted small' }, fmtDur(b.minutes));
-    return h('button', { class: `row ${state} ${b.needsTopics ? 'pending' : ''}`, style: sc(b), onclick: () => (state === 'planned' || state === 'running') && blockSheet(b) },
+        : state === 'missed' ? h('span', { class: 'pill' }, b.fixed ? 'verpasst' : 'neu geplant')
+          : h('span', { class: 'muted small' }, fmtDur(b.minutes));
+    return h('button', { class: `row ${state}`, style: sc(b), onclick: () => (state === 'planned' || state === 'running') && blockSheet(b) },
       h('span', { class: 'time' }, fmtTime(b.start)), h('span', { class: 'bar' }),
-      h('div', { class: 'grow' }, h('div', { class: 't' }, b.title), h('div', { class: 's' }, `${b.subject} · ${BLOCK_TYPES[b.type].label}${b.fixed ? ' · fest' : ''}${b.needsTopics ? ' · Platzhalter' : ''}`)), tag);
+      h('div', { class: 'grow' }, h('div', { class: 't' }, b.title), h('div', { class: 's' }, `${b.subject} · ${BLOCK_TYPES[b.type].label}${b.fixed ? ' · fest' : ''}`)), tag);
   }
 
   function notice(w) {

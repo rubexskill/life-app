@@ -7,7 +7,7 @@ export function getPrompts(state, now) {
 
   // Eine Woche vorher: Themenliste + Material abfragen (Text oder Datei zählt)
   for (const e of state.exams) {
-    if (!e.date) continue;
+    if (!e.date || e.fixedPlan) continue; // mit eingefügtem Lernplan ist die Frage erledigt
     const d = diffDays(today, e.date);
     const noTopics = !e.topics?.length && !e.topicFiles?.length;
     const noMaterial = !e.materials?.length && !(e.material || '').trim();

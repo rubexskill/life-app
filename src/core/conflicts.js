@@ -2,7 +2,7 @@
 import { addDays, diffDays, fmtDayShort, fmtTime, weekday } from './dates.js';
 import { buildPlan, expandEvents } from './planner.js';
 import { EXAM_KINDS } from './config.js';
-import { normalizeKind } from './budget.js';
+import { normalizeKind, hasPlan } from './budget.js';
 
 function shortfallFor(plan, examId) {
   return plan.shortfalls.find((s) => s.examId === examId)?.missing || 0;
@@ -12,6 +12,7 @@ export function analyze(state, now, plan = buildPlan(state, now)) {
   const today = now.date;
   const warnings = [];
   const exams = state.exams.filter((e) => e.date && e.date > today).sort((a, b) => a.date.localeCompare(b.date));
+  const planned = exams.filter(hasPlan); // Lernphasen gibt es nur für Prüfungen mit Plan
   const horizon = addDays(today, 45);
   const instances = expandEvents(state, today, horizon);
 
@@ -27,7 +28,7 @@ export function analyze(state, now, plan = buildPlan(state, now)) {
       continue;
     }
     const exam = state.exams.find((e) => e.id === sf.examId);
-    if (!exam) continue;
+    if (!exam || !hasPlan(exam) || exam.fixedPlan) continue; // "Zeit wird knapp" nur, wenn es einen Plan gibt, der nicht reinpasst
     const suggestions = [];
     const candidates = new Map();
     for (const inst of instances) {
@@ -63,7 +64,7 @@ export function analyze(state, now, plan = buildPlan(state, now)) {
     const s0 = inst.start ?? 0, e0 = inst.end ?? 24 * 60;
     const overlap = Math.max(0, Math.min(we, e0) - Math.max(ws, s0));
     if (overlap < 20) continue;
-    for (const ex of exams) {
+    for (const ex of planned) {
       const lead = EXAM_KINDS[normalizeKind(ex.kind)]?.lead ?? 14;
       if (inst.instanceDate >= ex.date || inst.instanceDate < addDays(ex.date, -lead)) continue;
       const key = `${inst.id}:${inst.instanceDate}:${ex.id}`;
@@ -91,7 +92,7 @@ export function analyze(state, now, plan = buildPlan(state, now)) {
         title: gap === 0 ? 'Zwei Arbeiten am selben Tag' : 'Zwei Arbeiten direkt hintereinander',
         text: `${exams[i].subject} (${fmtDayShort(exams[i].date)}) und ${exams[j].subject} (${fmtDayShort(exams[j].date)}).`,
         suggestions: [
-          'Ich beginne für beide früher und verteile die Grundlagen gleichmäßig.',
+          'Leg die Lernblöcke für beide früh, damit am Ende nicht alles auf einmal kommt.',
           'Schreibe die Probearbeit für das Fach, das zuerst kommt, lieber früh.',
         ],
       });

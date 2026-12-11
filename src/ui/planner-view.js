@@ -1,7 +1,7 @@
 // Lernplaner: Plan, Arbeiten, Stoff, Aufgaben, Fehler, Stundenplan.
 import { h, icon } from './dom.js';
 import {
-  nowParts, examBudget, fmtDurShort, addDays, weekStart, weekday, fmtTime, fmtDur, fmtDayLong, fmtDayShort, diffDays, relDay, WD_SHORT, WD_LONG,
+  nowParts, examBudget, hasPlan, fmtDurShort, addDays, weekStart, weekday, fmtTime, fmtDur, fmtDayLong, fmtDayShort, diffDays, relDay, WD_SHORT, WD_LONG,
   subjectColor, subjectNames, BLOCK_TYPES, examProgress, weekStats, mistakeCounts, leisureFor, parseTimetableICS, ensureSubject, uid,
   parseISO,
 } from '../core/index.js';
@@ -55,10 +55,10 @@ export function plannerView(sub, navigate) {
           events.map((e) => h('button', { class: 'row', onclick: () => eventForm(e) }, h('span', { class: 'time' }, fmtTime(e.start)), icon(e.repeat ? 'repeat' : 'cal', 20), h('div', { class: 'grow' }, h('div', { class: 't' }, e.title), h('div', { class: 's' }, `${fmtTime(e.start)}–${fmtTime(e.end)}${e.repeat ? ' · jede Woche' : ''}`)))),
           lessons.length ? h('div', { class: 'row' }, h('span', { class: 'time' }, fmtTime(lessons[0].start)), icon('book', 20), h('div', { class: 'grow' }, h('div', { class: 't' }, 'Schule'), h('div', { class: 's' }, `${lessons.length} Stunden · bis ${fmtTime(lessons.at(-1).end)}`))) : '') : '',
         dayBlocks.length
-          ? h('div', { class: 'list' }, dayBlocks.map((b) => h('button', { class: `row ${b.status} ${b.needsTopics ? 'pending' : ''}`, style: sc(b.subject), onclick: () => b.status === 'planned' && blockSheet(b) },
+          ? h('div', { class: 'list' }, dayBlocks.map((b) => h('button', { class: `row ${b.status}`, style: sc(b.subject), onclick: () => b.status === 'planned' && blockSheet(b) },
             h('span', { class: 'time' }, fmtTime(b.start)), h('span', { class: 'bar' }),
             h('div', { class: 'grow' }, h('div', { class: 't' }, b.title), h('div', { class: 's' }, `${BLOCK_TYPES[b.type].label} · ${fmtDur(b.minutes)}${b.fixed ? ' · fest' : ''}${b.shortened ? ' · gekürzt' : ''}`)),
-            b.status === 'done' ? h('span', { class: 'check' }, icon('check', 16)) : b.status === 'missed' ? h('span', { class: 'pill' }, 'neu geplant') : b.needsTopics ? h('span', { class: 'pill warn' }, 'Themen fehlen') : '')))
+            b.status === 'done' ? h('span', { class: 'check' }, icon('check', 16)) : b.status === 'missed' ? h('span', { class: 'pill' }, b.fixed ? 'verpasst' : 'neu geplant') : '')))
           : h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', {}, 'Frei'), 'An diesem Tag ist nichts zum Lernen geplant.')),
         warns.length ? [h('h2', {}, 'Hinweise', h('span', { class: 'sub' }, String(warns.length))), warns.map((w) => h('div', { class: `notice ${w.severity === 'info' ? 'info' : ''}` }, icon(w.severity === 'info' ? 'cal' : 'alert', 22),
           h('div', {}, h('b', {}, w.title), h('p', {}, w.text), h('ul', {}, w.suggestions.map((s) => h('li', {}, s))))))] : '',
@@ -74,7 +74,7 @@ export function plannerView(sub, navigate) {
     const past = st.exams.filter((e) => e.date && e.date < today).sort((a, b) => b.date.localeCompare(a.date));
     const card = (e) => {
       const p = examProgress(st, e), d = e.date ? diffDays(today, e.date) : null;
-      const hasTopics = e.topics.length || e.topicFiles?.length;
+      const planned = hasPlan(e);
       const nFiles = (e.materials?.length || 0) + (e.topicFiles?.length || 0);
       const bud = examBudget(st, e);
       const short = st.plan?.shortfalls?.find((x) => x.examId === e.id);
@@ -83,11 +83,11 @@ export function plannerView(sub, navigate) {
           h('div', { class: 'countbadge' }, d === null ? '?' : d === 0 ? 'Heute' : d > 0 ? d : '–', d > 0 ? h('small', {}, d === 1 ? 'Tag' : 'Tage') : d === null ? h('small', {}, 'offen') : ''),
           h('div', { class: 'grow', style: { flex: 1 } }, h('div', { style: { fontWeight: 800, fontSize: '18px' } }, `${e.subject} · ${e.kind}`), h('div', { class: 'muted small' }, `${e.date ? fmtDayShort(e.date) + (e.time != null ? `, ${fmtTime(e.time)} Uhr` : '') : 'Termin noch offen'}${e.note ? ` · ${e.note}` : ''}`),
             h('div', { class: 'small', style: { marginTop: '4px', display: 'flex', gap: '6px', flexWrap: 'wrap' } },
-              hasTopics ? h('span', { class: 'pill' }, e.topics.length ? `${e.topics.length} Themen` : 'Themenliste als Datei') : h('span', { class: 'pill warn' }, 'Themen fehlen noch'),
-              nFiles ? h('span', { class: 'pill' }, `${nFiles} ${nFiles === 1 ? 'Datei' : 'Dateien'}`) : '', e.date ? h('span', { class: 'pill' }, `${fmtDur(bud.total)} Lernzeit${bud.manual ? ' · eigene' : ''}`) : '',
+              planned ? h('span', { class: 'pill ok' }, e.fixedPlan ? 'Lernplan fest' : `${e.topics.length} Themen`) : h('span', { class: 'pill' }, 'Noch kein Lernplan'),
+              nFiles ? h('span', { class: 'pill' }, `${nFiles} ${nFiles === 1 ? 'Datei' : 'Dateien'}`) : '', e.date && planned ? h('span', { class: 'pill' }, `${fmtDur(bud.total)} Lernzeit${bud.manual && !bud.fixedPlan ? ' · eigene' : ''}`) : '',
               short ? h('span', { class: 'pill warn' }, `Zeit knapp: ${fmtDur(short.missing)} fehlen`) : '')),
           e.result ? h('span', { class: 'pill ok' }, `Note ${String(e.result.grade).replace('.', ',')}`) : e.date && e.date < today ? h('span', { class: 'pill warn' }, 'Note?') : ''),
-        e.date && e.date >= today ? [h('div', { class: 'progress' }, h('i', { style: { width: `${Math.round(p.ratio * 100)}%` } })), h('div', { class: 'muted small', style: { marginTop: '6px' } }, p.total ? `${fmtDur(p.done)} gelernt · ${fmtDur(p.open)} noch geplant` : 'Noch nichts geplant')] : '');
+        e.date && e.date >= today && planned ? [h('div', { class: 'progress' }, h('i', { style: { width: `${Math.round(p.ratio * 100)}%` } })), h('div', { class: 'muted small', style: { marginTop: '6px' } }, p.total ? `${fmtDur(p.done)} gelernt · ${fmtDur(p.open)} noch geplant` : 'Noch nichts geplant')] : '');
     };
     return {
       body: h('div', {}, up.length ? up.map(card) : undated.length ? '' : h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', {}, 'Keine Prüfung in Sicht'), 'Trag Klausuren und Tests ein, dann plane ich rückwärts vom Termin.')),
