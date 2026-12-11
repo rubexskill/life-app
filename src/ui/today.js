@@ -191,6 +191,11 @@ export function todayView() {
 
   // ----- Lebenszyklus -----
   let lastKey = '';
+  function signature(now) {
+    const todays = getState().blocks.filter((b) => b.date === now.date).sort((a, b) => a.start - b.start);
+    const next = todays.find((b) => b.status === 'planned');
+    return JSON.stringify([greeting(now.minutes), now.date, !!next && now.minutes >= next.start, todays.map((b) => [b.id, b.status, b.start, b.end])]);
+  }
   const unsub = (() => { return () => {}; })();
   function secondTick() {
     live.forEach((f) => f());
@@ -200,10 +205,12 @@ export function todayView() {
       if (tick()) return; // löst Neuzeichnen aus
       const due = checkReminders(getState(), now);
       for (const b of due) toast(`Gleich: ${b.subject} · ${fmtTime(b.start)} Uhr`, 8000);
-      const key = `${now.minutes}`;
-      if (key !== lastKey) { lastKey = key; /* Minutenwechsel: Statusänderungen (z. B. "Jetzt!") sichtbar machen */ build(); live.forEach((f) => f()); }
+      // Nur neu zeichnen, wenn sich wirklich etwas Sichtbares ändert (sonst wandert der Knopf unter dem Finger weg)
+      const key = signature(now);
+      if (key !== lastKey) { lastKey = key; build(); live.forEach((f) => f()); }
     }
   }
+  lastKey = signature(nowParts());
   build(); live.forEach((f) => f());
   timer = setInterval(secondTick, 1000);
   return { el: root, rebuild: () => { build(); live.forEach((f) => f()); }, destroy: () => { clearInterval(timer); unsub(); } };

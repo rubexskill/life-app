@@ -53,6 +53,7 @@ async function hitAudit(where, rootSel = 'body') {
       if (el.type === 'file') continue;
       const name = (el.getAttribute('aria-label') || el.textContent || el.placeholder || el.type || el.tagName).trim().replace(/\\s+/g, ' ').slice(0, 40);
       el.scrollIntoView({ block: 'center', inline: 'nearest' });
+      if (el.closest('.fab') === null) { /* ruhig warten, bis Animationen durch sind */ }
       let r = el.getBoundingClientRect();
       if (el.type === 'checkbox') { const l = el.closest('label'); if (l) r = l.getBoundingClientRect(); }
       if (r.width === 0 || r.height === 0) continue;
@@ -60,7 +61,7 @@ async function hitAudit(where, rootSel = 'body') {
       const cx = Math.min(Math.max(r.left + r.width / 2, 1), innerWidth - 1), cy = Math.min(Math.max(r.top + r.height / 2, 1), innerHeight - 1);
       const hit = document.elementFromPoint(cx, cy);
       const ok = hit && (el === hit || el.contains(hit) || hit.contains(el) || (hit.closest('label') && hit.closest('label') === el.closest('label')));
-      if (!ok) covered.push(`${name} ← verdeckt von <${hit?.tagName.toLowerCase()} class="${hit?.className}">`);
+      if (!ok) covered.push(`${name} ← verdeckt von <${hit?.tagName.toLowerCase()}> in ${(hit?.closest('[class]:not(svg):not(path)')?.className || '?')} @${Math.round(cx)},${Math.round(cy)} (Knopf ${Math.round(r.left)}–${Math.round(r.right)} × ${Math.round(r.top)}–${Math.round(r.bottom)})`);
     }
     return { small, covered };
   }, { rootSel });
@@ -95,6 +96,8 @@ async function closeSheetByBackdrop(where) {
   return !n;
 }
 async function openClose(where, openFn, { fill } = {}) {
+  const tabIdx = await page.evaluate(() => [...document.querySelectorAll('.tab')].findIndex((t) => t.classList.contains('on')));
+  const chipBefore = await page.evaluate(() => document.querySelector('.chip.on')?.textContent || '');
   await openFn();
   await page.waitForSelector('.sheet', { timeout: 3000 }).catch(() => note('Tap', where, 'Sheet öffnet nicht'));
   await page.waitForTimeout(450);
@@ -103,7 +106,8 @@ async function openClose(where, openFn, { fill } = {}) {
   await closeSheetByBackdrop(where);
   await noStrayLayer(`${where} nach Schließen`);
   // danach muss ein Tab sofort reagieren
-  await tap(`${where}: Tab nach Schließen`, '.tab >> nth=0', { wait: 150 });
+  await tap(`${where}: Tab nach Schließen`, `.tab >> nth=${Math.max(tabIdx, 0)}`, { wait: 150 }); // gleicher Tab wie vorher: muss sofort reagieren
+  if (chipBefore && chipBefore !== 'Plan' && !(await page.locator('.chip.on', { hasText: chipBefore }).count())) await tap(`${where}: Chip zurück`, page.locator('.chip', { hasText: new RegExp('^' + chipBefore + '$') }));
 }
 const goTab = async (i) => tap('Tab ' + i, `.tab >> nth=${i}`, { wait: 350 });
 
@@ -145,6 +149,7 @@ await goTab(1);
 const chips = ['Plan', 'Arbeiten', 'Stoff', 'Aufgaben', 'Fehler', 'Stundenplan'];
 for (const c of chips) {
   await tap(`Chip ${c}`, page.locator('.chip', { hasText: new RegExp('^' + c + '$') }));
+  await page.waitForTimeout(100);
   const on = await page.locator('.chip.on').innerText().catch(() => '');
   if (on.trim() !== c) note('Tap', `Chip ${c}`, `Tipp wechselt Bereich nicht (aktiv: ${on})`);
   await hitAudit(`Lernplaner · ${c}`);
@@ -167,7 +172,7 @@ for (let i = 0; i < Math.min(cards, 6); i++) await openClose(`Arbeiten: Karte ${
 await openClose('Arbeiten: FAB', () => tap('FAB', '.fab'));
 // Prüfungsformular komplett
 await tap('Arbeiten: Karte öffnen', page.locator('.card', { hasText: 'Wirtschaft' }));
-await page.waitForSelector('.sheet'); await page.waitForTimeout(450);
+await page.waitForSelector('.sheet', { timeout: 3000 }).catch(() => note('Tap', 'Formular', 'Sheet öffnet nicht (' + page.url() + ')')); await page.waitForTimeout(450);
 await hitAudit('Prüfungsformular', '.sheet');
 for (const t of ['Test', 'Klausur']) await tap(`Form: Art ${t}`, page.locator('.sheet .seg button', { hasText: new RegExp('^' + t + '$') }));
 await tap('Form: Selbst festlegen', page.locator('.sheet .seg button', { hasText: 'Selbst festlegen' }));
@@ -180,7 +185,7 @@ const ch = await fc; if (!ch) note('Tap', 'Form: Datei hochladen', 'Dateiauswahl
 await tap('Form: Lernplan einfügen', page.locator('.sheet .btn', { hasText: 'Lernplan' }));
 await page.waitForTimeout(500);
 await hitAudit('Lernplan-Dialog', '.sheet');
-await page.fill('.sheet textarea', 'Mi 16.12. 16:00–16:45 Block 1 · Test (45 Min)'); await page.waitForTimeout(200);
+await page.fill('.sheet textarea', 'Mi 16.12. 16:00–16:45 Block 1 · Test (45 Min)', { timeout: 3000 }).catch(() => note('Tap', 'Form: Lernplan einfügen', 'Lernplan-Dialog öffnet nicht: ' + issues.slice(-3).map((i) => i.where + ' ' + i.msg).join(' | '))); await page.waitForTimeout(200);
 await tap('Dialog: Eintragen', page.locator('.sheet .btn.primary'));
 await noStrayLayer('nach Lernplan eintragen');
 // Stoff

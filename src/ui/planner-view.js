@@ -139,8 +139,8 @@ export function plannerView(sub, navigate) {
     const open = st.homework.filter((x) => !x.done).sort((a, b) => a.due.localeCompare(b.due));
     const done = st.homework.filter((x) => x.done).slice(-5);
     const row = (x) => h('div', { class: `row ${x.done ? 'done' : ''}`, style: sc(x.subject) },
-      h('button', { 'aria-label': x.done ? 'Wieder öffnen' : 'Erledigt', class: x.done ? 'check' : 'icon-btn', style: x.done ? {} : { width: '30px', height: '30px', boxShadow: 'inset 0 0 0 2px var(--line)', background: 'none' }, onclick: () => update((s) => { const h2 = s.homework.find((y) => y.id === x.id); h2.done = !h2.done; }) }, x.done ? icon('check', 16) : ''),
-      h('button', { class: 'grow', style: { textAlign: 'left' }, onclick: () => homeworkForm(x) }, h('div', { class: 't' }, x.title), h('div', { class: 's' }, `${x.subject} · ${x.minutes} Min`)),
+      h('button', { 'aria-label': x.done ? 'Wieder öffnen' : 'Erledigt', class: x.done ? 'check' : 'check-open', onclick: () => update((s) => { const h2 = s.homework.find((y) => y.id === x.id); h2.done = !h2.done; }) }, x.done ? icon('check', 16) : ''),
+      h('button', { class: 'grow', style: { textAlign: 'left', minHeight: '44px' }, onclick: () => homeworkForm(x) }, h('div', { class: 't' }, x.title), h('div', { class: 's' }, `${x.subject} · ${x.minutes} Min`)),
       h('span', { class: `pill ${x.due < today && !x.done ? 'warn' : ''}` }, relDay(x.due, today)));
     return {
       body: h('div', {}, open.length ? h('div', { class: 'list' }, open.map(row)) : h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', {}, 'Keine Hausaufgaben'), 'Mach ein Foto oder einen Screenshot, ich plane sie vor der Abgabe ein.')),
