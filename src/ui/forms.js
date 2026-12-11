@@ -3,18 +3,18 @@ import {
   h, icon,
 } from './dom.js';
 import {
-  EXAM_KIND_NAMES, BLOCK_TYPES, ensureSubject, subjectNames, uid, nowParts, addDays, fmtTime, parseTime,
+  EXAM_KIND_NAMES, BLOCK_TYPES, newExam, ensureSubject, subjectNames, uid, nowParts, addDays, fmtTime, parseTime,
   fmtDayLong, fmtDur, analyzeLessonNotes, explainTopic, buildStudyContent, AI_LABEL, addMistake, answerMistake,
-  practiceSet, subjectColor,
+  practiceSet, subjectColor, examBudget,
 } from '../core/index.js';
 import { getState, update } from '../store.js';
-import { saveImageFile, getImage } from '../platform/storage.js';
+import { saveImageFile, getImage, saveFiles, deleteFile, openFile, fmtSize } from '../platform/storage.js';
 
 // ---------- Grundbausteine ----------
-export function openSheet(title, build) {
+export function openSheet(title, build, onClose) {
   const back = h('div', { class: 'backdrop' });
   const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-label': title });
-  const close = () => { back.remove(); document.removeEventListener('keydown', esc); };
+  const close = () => { back.remove(); document.removeEventListener('keydown', esc); onClose?.(); };
   const esc = (e) => e.key === 'Escape' && close();
   document.addEventListener('keydown', esc);
   back.addEventListener('click', (e) => { if (e.target === back) close(); });
@@ -72,6 +72,39 @@ export function photoPicker(label = 'Foto oder Screenshot hinzufügen') {
   el.get = () => id;
   return el;
 }
+/** Mehrere Dateien (PDF, Fotos, Blätter, auch große) hochladen. Alles bleibt auf dem Gerät. */
+export function filesPicker(label, existing = []) {
+  let items = [...existing];
+  const added = [];
+  const input = h('input', { type: 'file', multiple: true, hidden: true });
+  const list = h('div', { class: 'list files' });
+  const status = h('span', {}, label);
+  const btn = h('button', { type: 'button', class: 'photo' }, icon('upload', 24), status);
+  const draw = () => {
+    list.replaceChildren(...items.map((m) => h('div', { class: 'row' }, icon(m.type?.startsWith('image/') ? 'camera' : 'file', 22),
+      h('button', { type: 'button', class: 'grow', style: { textAlign: 'left' }, onclick: async () => { if (!(await openFile(m))) toast('Diese Datei ist nicht mehr auf dem Gerät (z. B. Backup ohne Dateien).'); } },
+        h('div', { class: 't', style: { wordBreak: 'break-word' } }, m.name), h('div', { class: 's' }, fmtSize(m.size))),
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': `${m.name} entfernen`, onclick: () => { items = items.filter((x) => x !== m); draw(); } }, icon('x', 16)))));
+    list.hidden = !items.length;
+  };
+  btn.addEventListener('click', () => input.click());
+  input.addEventListener('change', async () => {
+    if (!input.files.length) return;
+    status.textContent = `Speichere ${input.files.length} ${input.files.length === 1 ? 'Datei' : 'Dateien'} …`;
+    btn.disabled = true;
+    const { metas, failed } = await saveFiles(input.files);
+    items.push(...metas); added.push(...metas.map((m) => m.id));
+    input.value = ''; btn.disabled = false; status.textContent = label;
+    draw();
+    if (failed.length) toast(`Nicht gespeichert: ${failed.join(', ')}. Ist genug Speicher frei?`);
+  });
+  draw();
+  const el = h('div', {}, btn, list, input);
+  el.get = () => items;
+  el.added = added;
+  el.removed = () => existing.filter((m) => !items.includes(m));
+  return el;
+}
 export function toast(msg, ms = 4200) {
   const t = h('div', { class: 'toast', role: 'status' }, msg);
   document.body.append(t);
@@ -85,30 +118,84 @@ const actions = (close, onSave, saveLabel = 'Speichern', extra = []) =>
 
 // ---------- Arbeit / Test ----------
 export function examForm(exam) {
-  const st = getState();
-  openSheet(exam ? 'Arbeit bearbeiten' : 'Arbeit eintragen', (close) => {
+  let cleanup = () => {};
+  openSheet(exam ? 'Prüfung bearbeiten' : 'Prüfung eintragen', (close) => {
     const subj = subjectPicker(exam?.subject);
-    const kind = segmented(EXAM_KIND_NAMES.map((k) => [k, k]), exam?.kind || 'Klassenarbeit');
+    const kind = segmented(EXAM_KIND_NAMES.map((k) => [k, k]), exam?.kind || 'Klausur', () => refresh());
+    const open = h('input', { type: 'checkbox', checked: exam ? !exam.date : false });
     const d = date(exam?.date || addDays(nowParts().date, 14));
-    const topics = area((exam?.topics || []).join('\n'), 'Ein Thema pro Zeile, z. B.\nBruchrechnung\nDreisatz');
-    const material = area(exam?.material || '', 'Heft, Buch Seite 40–60, Arbeitsblätter …', 2);
-    const del = exam && h('button', { class: 'btn danger', type: 'button', onclick: () => { if (confirm('Diese Arbeit löschen?')) { update((s) => { s.exams = s.exams.filter((e) => e.id !== exam.id); }); close(); } } }, icon('trash', 18), 'Löschen');
-    return [
-      field('Fach', subj), field('Art', kind), field('Datum', d),
-      field('Themenliste (wenn schon bekannt)', topics), field('Material', material),
-      h('p', { class: 'hint' }, 'Eine Woche vorher frage ich nach, falls hier noch etwas fehlt. ', aiPill(), ' später: Themen automatisch aus Fotos auslesen.'),
+    const t = h('input', { class: 'inp', type: 'time', value: exam?.time != null ? fmtTime(exam.time) : '' });
+    const note = text(exam?.note || '', 'z. B. Vokabeltest, Nachschreiben');
+    const topics = area((exam?.topics || []).join('\n'), 'Ein Thema pro Zeile, z. B.\nBruchrechnung\nDreisatz', 3);
+    const topicFiles = filesPicker('Themenliste als Datei oder Foto', exam?.topicFiles || []);
+    const materials = filesPicker('Material hochladen (PDF, Blätter, Fotos)', exam?.materials || []);
+    let saved = false;
+    const syncOpen = () => { d.disabled = open.checked; d.style.opacity = open.checked ? '.4' : ''; };
+    open.addEventListener('change', syncOpen); syncOpen();
+
+    // ---- Lernzeit: zeigt, wie sie berechnet wird, und lässt sie ändern ----
+    const mode = segmented([['std', 'Standard'], ['own', 'Selbst festlegen']], exam?.studyMin ? 'own' : 'std', () => refresh());
+    const mins = num(exam?.studyMin || '', 15, 1200);
+    mins.step = 15; mins.placeholder = 'Minuten';
+    mins.addEventListener('input', () => refresh());
+    const box = h('div', { class: 'card budget' });
+    const refresh = () => {
+      const own = mode.get() === 'own';
+      mins.parentNode && (mins.parentNode.hidden = !own);
+      const lines = topics.value.split('\n').map((x) => x.trim()).filter(Boolean);
+      const b = examBudget(getState(), { kind: kind.get(), topics: lines, topicFiles: topicFiles.get(), studyMin: own ? +mins.value || null : null });
+      const row = (l, v) => h('div', { class: 'brow' }, h('span', {}, l), h('b', {}, fmtDur(v)));
+      box.replaceChildren(
+        h('div', { class: 'eyebrow' }, 'Geplante Lernzeit'),
+        h('div', { class: 'count-sm' }, fmtDur(b.total)),
+        h('p', { class: 'muted small', style: { margin: '2px 0 10px' } }, b.label + (b.manual ? ` (Standard wäre ${fmtDur(b.standard)})` : '')),
+        row('Grundlagen', b.basics), b.mock ? row('Probearbeit', b.mock) : '', row('Reserve vor der Prüfung', b.reserve),
+        h('p', { class: 'hint', style: { margin: '8px 0 0' } }, 'Dazu kommt die Fehler-Kartei, wenn es Karten gibt. Je mehr Themen, desto mehr Zeit (ab dem 5. Thema +20 Min je Thema). Den Standard je Art änderst du in den Einstellungen.'));
+    };
+    topics.addEventListener('input', refresh);
+
+    const del = exam && h('button', { class: 'btn danger', type: 'button', onclick: () => {
+      if (!confirm('Diese Prüfung löschen?')) return;
+      saved = true;
+      for (const m of [...(exam.topicFiles || []), ...(exam.materials || [])]) deleteFile(m.id);
+      update((s) => { s.exams = s.exams.filter((e) => e.id !== exam.id); });
+      close();
+    } }, icon('trash', 18), 'Löschen');
+    const minsField = field('Lernzeit gesamt (Minuten)', mins);
+    const out = [
+      field('Fach', subj), field('Art', kind),
+      h('label', { class: 'check-line' }, open, h('span', {}, 'Termin steht noch nicht fest')),
+      h('div', { class: 'two' }, field('Datum', d), field('Uhrzeit (optional)', t)), field('Zusatz (optional)', note),
+      field('Themenliste', topics), topicFiles,
+      h('div', { style: { height: '14px' } }),
+      field('Material', materials),
+      exam?.material ? h('p', { class: 'hint' }, `Frühere Notiz: ${exam.material}`) : '',
+      h('p', { class: 'hint' }, 'Dateien bleiben auf deinem Gerät (nichts wird hochgeladen). ', aiPill(), ' später: Themen und Zeit automatisch aus den Dateien ableiten.'),
+      h('h2', {}, 'Lernzeit'), box, h('div', { style: { height: '10px' } }), field('Wie?', mode), minsField,
       actions(close, () => {
         const name = subj.get();
-        if (!name || !d.value) { toast('Bitte Fach und Datum eintragen.'); return false; }
+        if (!name) { toast('Bitte ein Fach eintragen.'); return false; }
+        if (!open.checked && !d.value) { toast('Bitte ein Datum eintragen oder „Termin steht noch nicht fest“ wählen.'); return false; }
+        saved = true;
+        const data = {
+          subject: name, kind: kind.get(), date: open.checked ? null : d.value, time: t.value ? parseTime(t.value) : null, note: note.value.trim(),
+          topics: topics.value.split('\n').map((x) => x.trim()).filter(Boolean), topicFiles: topicFiles.get(), materials: materials.get(),
+          studyMin: mode.get() === 'own' && +mins.value > 0 ? Math.round(+mins.value) : null,
+        };
+        for (const m of [...topicFiles.removed(), ...materials.removed()]) deleteFile(m.id);
         update((s) => {
           ensureSubject(s, name);
-          const data = { subject: name, kind: kind.get(), date: d.value, topics: topics.value.split('\n').map((t) => t.trim()).filter(Boolean), material: material.value.trim() };
           if (exam) Object.assign(s.exams.find((e) => e.id === exam.id), data);
-          else s.exams.push({ id: uid('e'), result: null, ...data });
+          else s.exams.push(newExam(data));
         });
       }, 'Speichern', [del]),
     ];
-  });
+    // Nach dem Einhängen: Eingabe für eigene Zeit ein-/ausblenden
+    queueMicrotask(refresh);
+    // Neu hochgeladene Dateien, die nicht gespeichert wurden, werden beim Schließen wieder gelöscht
+    cleanup = () => { if (!saved) for (const id of [...topicFiles.added, ...materials.added]) deleteFile(id); };
+    return out;
+  }, () => cleanup());
 }
 
 // ---------- Note nach der Arbeit ----------
@@ -290,7 +377,8 @@ export async function blockSheet(block) {
     h('div', { class: 'eyebrow' }, `${block.subject} · ${fmtTime(block.start)}–${fmtTime(block.end)} · ${fmtDur(block.minutes)}`),
     h('p', { style: { fontWeight: 700, fontSize: '18px', margin: '6px 0 12px' } }, block.title),
     block.topics?.length ? h('div', { class: 'list' }, block.topics.map((t) => h('div', { class: 'row' }, h('span', { class: 'dot', style: { '--sc': `var(--c${subjectColor(st, block.subject)})` } }), h('div', { class: 'grow t' }, t)))) : '',
-    block.needsTopics ? h('p', { class: 'hint' }, 'Noch keine Themenliste. Trag sie bei der Arbeit unter „Lernplaner → Arbeiten“ ein.') : '',
+    block.needsTopics ? h('div', { class: 'notice' }, icon('alert', 22), h('div', {}, h('b', {}, 'Themen fehlen noch'), h('p', {}, 'Ohne Themenliste ist das nur ein Platzhalter-Block. Trag die Themen ein oder lade die Liste als Datei oder Foto hoch.'),
+      h('button', { class: 'btn dark sm', style: { marginTop: '10px' }, onclick: () => { const ex = st.exams.find((e) => e.id === block.ref?.examId); if (ex) { close(); examForm(ex); } } }, 'Themen ergänzen'))) : '',
     block.type === 'reserve' ? h('p', { class: 'hint' }, 'Reserve: Hier holst du Verpasstes nach oder schließt Lücken. Ist alles geschafft, wiederhole locker.') : '',
     h('h2', {}, 'Vorschlag ', aiPill()),
     h('div', { class: 'card' }, h('ol', { style: { margin: 0, paddingLeft: '20px' } }, content.items.map((t) => h('li', { style: { margin: '6px 0' } }, t))), h('p', { class: 'muted small' }, content.note)),

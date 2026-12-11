@@ -1,10 +1,10 @@
 // Einstellungen: Freizeit, Lernfenster, Darstellung, Erinnerungen, Backup.
 import { h, icon } from './dom.js';
-import { nowParts, addDays, fmtDayLong, fmtDur, fmtTime, parseTime, leisureFor, relDay, createState, WD_SHORT } from '../core/index.js';
+import { EXTRA_PER_TOPIC, nowParts, addDays, fmtDayLong, fmtDur, fmtTime, parseTime, leisureFor, relDay, createState, WD_SHORT } from '../core/index.js';
 import { getState, update, setState } from '../store.js';
 import { openSheet, field, time, num, segmented, toast, aiPill } from './forms.js';
 import { exportBackup, parseBackup, applyBackup } from '../platform/backup.js';
-import { wipeState, clearImages } from '../platform/storage.js';
+import { wipeState, clearImages, clearFiles } from '../platform/storage.js';
 import * as notify from '../platform/notify.js';
 import { applyTheme } from './theme.js';
 
@@ -53,6 +53,10 @@ export function settingsView() {
       row('Max. pro Schultag', fmtDur(s.maxStudyWeekday), null, () => stepperSheet('Max. Lernzeit pro Schultag', s.maxStudyWeekday, 15, 30, 300, fmtDur, (v) => update((x) => { x.settings.maxStudyWeekday = v; }))),
       row('Max. pro Wochenendtag', fmtDur(s.maxStudyWeekend), null, () => stepperSheet('Max. Lernzeit am Wochenende', s.maxStudyWeekend, 15, 30, 360, fmtDur, (v) => update((x) => { x.settings.maxStudyWeekend = v; })))),
 
+    group('Standard-Lernzeit je Prüfung',
+      ...['Klausur', 'Test'].map((k) => row(k, `Ohne Themenliste. Ab dem 5. Thema +${EXTRA_PER_TOPIC} Min je Thema. Pro Prüfung änderbar.`, h('b', { class: 'rounded' }, fmtDur(s.examBase[k])), () =>
+        stepperSheet(`Standard-Lernzeit ${k}`, s.examBase[k], 15, 30, 1200, fmtDur, (v) => update((x) => { x.settings.examBase[k] = v; }))))),
+
     group('Darstellung', h('div', { class: 'row' }, h('div', { class: 'grow' }, h('div', { class: 't', style: { marginBottom: '10px' } }, 'Modus'),
       segmented([['auto', 'Automatisch'], ['light', 'Hell'], ['dark', 'Dunkel']], s.theme, (v) => { update((x) => { x.settings.theme = v; }, { plan: false }); applyTheme(v); })))),
 
@@ -63,11 +67,12 @@ export function settingsView() {
     h('p', { class: 'hint' }, 'Ehrlich gesagt: Eine Web-App kann nur erinnern, solange sie geöffnet oder kurz im Hintergrund ist. Verlässliche Erinnerungen bei geschlossener App gibt es erst mit der späteren nativen iOS-App. Innerhalb der App siehst du die Vorwarnung immer.'),
 
     group('Daten',
-      row('Backup speichern', 'Alles in einer Datei: Plan, Fotos, Noten', icon('download', 20), async () => { const r = await exportBackup(getState()); if (r === 'downloaded') toast('Backup-Datei gespeichert.'); }),
+      row('Backup speichern', 'Alles in einer Datei: Plan, Fotos, Material-Dateien. Mit vielen großen Dateien wird sie groß.', icon('download', 20), async () => { toast('Backup wird erstellt …', 2500); const r = await exportBackup(getState()); if (r === 'downloaded') toast('Backup-Datei gespeichert.'); }),
+      row('Backup ohne Material-Dateien', 'Klein und schnell: nur Plan, Noten, Fehler-Kartei', icon('download', 20), async () => { const r = await exportBackup(getState(), { files: false }); if (r === 'downloaded') toast('Backup-Datei gespeichert.'); }),
       row('Backup einspielen', 'Ersetzt die Daten auf diesem Gerät', icon('upload', 20), () => file.click()),
       row('Alles löschen', 'Entfernt alle Daten von diesem Gerät', icon('trash', 20), async () => {
         if (!confirm('Wirklich ALLES löschen? Das geht nicht rückgängig. Speichere vorher ein Backup.')) return;
-        wipeState(); await clearImages(); setState(createState()); toast('Alles gelöscht.');
+        wipeState(); await clearImages(); await clearFiles(); setState(createState()); toast('Alles gelöscht.');
       })), file,
 
     group('Über', row('Datenschutz', 'Alle Daten bleiben auf diesem Gerät. Keine Konten, kein Server, keine Zugangsdaten.', icon('shield', 20)),

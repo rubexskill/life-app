@@ -2,6 +2,7 @@
 import { addDays, diffDays, fmtDayShort, fmtTime, weekday } from './dates.js';
 import { buildPlan, expandEvents } from './planner.js';
 import { EXAM_KINDS } from './config.js';
+import { normalizeKind } from './budget.js';
 
 function shortfallFor(plan, examId) {
   return plan.shortfalls.find((s) => s.examId === examId)?.missing || 0;
@@ -10,7 +11,7 @@ function shortfallFor(plan, examId) {
 export function analyze(state, now, plan = buildPlan(state, now)) {
   const today = now.date;
   const warnings = [];
-  const exams = state.exams.filter((e) => e.date > today).sort((a, b) => a.date.localeCompare(b.date));
+  const exams = state.exams.filter((e) => e.date && e.date > today).sort((a, b) => a.date.localeCompare(b.date));
   const horizon = addDays(today, 45);
   const instances = expandEvents(state, today, horizon);
 
@@ -30,7 +31,7 @@ export function analyze(state, now, plan = buildPlan(state, now)) {
     const suggestions = [];
     const candidates = new Map();
     for (const inst of instances) {
-      if (inst.instanceDate < exam.date && inst.instanceDate >= addDays(exam.date, -EXAM_KINDS[exam.kind].lead)) candidates.set(inst.id, inst);
+      if (inst.instanceDate < exam.date && inst.instanceDate >= addDays(exam.date, -EXAM_KINDS[normalizeKind(exam.kind)].lead)) candidates.set(inst.id, inst);
     }
     let best = null;
     for (const inst of candidates.values()) {
@@ -63,7 +64,7 @@ export function analyze(state, now, plan = buildPlan(state, now)) {
     const overlap = Math.max(0, Math.min(we, e0) - Math.max(ws, s0));
     if (overlap < 20) continue;
     for (const ex of exams) {
-      const lead = EXAM_KINDS[ex.kind]?.lead ?? 14;
+      const lead = EXAM_KINDS[normalizeKind(ex.kind)]?.lead ?? 14;
       if (inst.instanceDate >= ex.date || inst.instanceDate < addDays(ex.date, -lead)) continue;
       const key = `${inst.id}:${inst.instanceDate}:${ex.id}`;
       if (seenEv.has(key)) continue;

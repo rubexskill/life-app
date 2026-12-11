@@ -1,7 +1,7 @@
 // Lernplaner: Plan, Arbeiten, Stoff, Aufgaben, Fehler, Stundenplan.
 import { h, icon } from './dom.js';
 import {
-  nowParts, fmtDurShort, addDays, weekStart, weekday, fmtTime, fmtDur, fmtDayLong, fmtDayShort, diffDays, relDay, WD_SHORT, WD_LONG,
+  nowParts, examBudget, fmtDurShort, addDays, weekStart, weekday, fmtTime, fmtDur, fmtDayLong, fmtDayShort, diffDays, relDay, WD_SHORT, WD_LONG,
   subjectColor, subjectNames, BLOCK_TYPES, examProgress, weekStats, mistakeCounts, leisureFor, parseTimetableICS, ensureSubject, uid,
   parseISO,
 } from '../core/index.js';
@@ -55,10 +55,10 @@ export function plannerView(sub, navigate) {
           events.map((e) => h('button', { class: 'row', onclick: () => eventForm(e) }, h('span', { class: 'time' }, fmtTime(e.start)), icon(e.repeat ? 'repeat' : 'cal', 20), h('div', { class: 'grow' }, h('div', { class: 't' }, e.title), h('div', { class: 's' }, `${fmtTime(e.start)}–${fmtTime(e.end)}${e.repeat ? ' · jede Woche' : ''}`)))),
           lessons.length ? h('div', { class: 'row' }, h('span', { class: 'time' }, fmtTime(lessons[0].start)), icon('book', 20), h('div', { class: 'grow' }, h('div', { class: 't' }, 'Schule'), h('div', { class: 's' }, `${lessons.length} Stunden · bis ${fmtTime(lessons.at(-1).end)}`))) : '') : '',
         dayBlocks.length
-          ? h('div', { class: 'list' }, dayBlocks.map((b) => h('button', { class: `row ${b.status}`, style: sc(b.subject), onclick: () => b.status === 'planned' && blockSheet(b) },
+          ? h('div', { class: 'list' }, dayBlocks.map((b) => h('button', { class: `row ${b.status} ${b.needsTopics ? 'pending' : ''}`, style: sc(b.subject), onclick: () => b.status === 'planned' && blockSheet(b) },
             h('span', { class: 'time' }, fmtTime(b.start)), h('span', { class: 'bar' }),
             h('div', { class: 'grow' }, h('div', { class: 't' }, b.title), h('div', { class: 's' }, `${BLOCK_TYPES[b.type].label} · ${fmtDur(b.minutes)}${b.shortened ? ' · gekürzt' : ''}`)),
-            b.status === 'done' ? h('span', { class: 'check' }, icon('check', 16)) : b.status === 'missed' ? h('span', { class: 'pill' }, 'neu geplant') : '')))
+            b.status === 'done' ? h('span', { class: 'check' }, icon('check', 16)) : b.status === 'missed' ? h('span', { class: 'pill' }, 'neu geplant') : b.needsTopics ? h('span', { class: 'pill warn' }, 'Themen fehlen') : '')))
           : h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', {}, 'Frei'), 'An diesem Tag ist nichts zum Lernen geplant.')),
         warns.length ? [h('h2', {}, 'Hinweise', h('span', { class: 'sub' }, String(warns.length))), warns.map((w) => h('div', { class: `notice ${w.severity === 'info' ? 'info' : ''}` }, icon(w.severity === 'info' ? 'cal' : 'alert', 22),
           h('div', {}, h('b', {}, w.title), h('p', {}, w.text), h('ul', {}, w.suggestions.map((s) => h('li', {}, s))))))] : '',
@@ -69,19 +69,29 @@ export function plannerView(sub, navigate) {
   // ---------- Arbeiten ----------
   function arbeiten() {
     const st = getState(), today = nowParts().date;
-    const up = st.exams.filter((e) => e.date >= today).sort((a, b) => a.date.localeCompare(b.date));
-    const past = st.exams.filter((e) => e.date < today).sort((a, b) => b.date.localeCompare(a.date));
+    const up = st.exams.filter((e) => e.date && e.date >= today).sort((a, b) => a.date.localeCompare(b.date));
+    const undated = st.exams.filter((e) => !e.date);
+    const past = st.exams.filter((e) => e.date && e.date < today).sort((a, b) => b.date.localeCompare(a.date));
     const card = (e) => {
-      const p = examProgress(st, e), d = diffDays(today, e.date);
-      return h('button', { class: 'card', style: { ...sc(e.subject), width: '100%', textAlign: 'left', display: 'block' }, onclick: () => (e.date >= today ? examForm(e) : gradeForm(e)) },
+      const p = examProgress(st, e), d = e.date ? diffDays(today, e.date) : null;
+      const hasTopics = e.topics.length || e.topicFiles?.length;
+      const nFiles = (e.materials?.length || 0) + (e.topicFiles?.length || 0);
+      const bud = examBudget(st, e);
+      const short = st.plan?.shortfalls?.find((x) => x.examId === e.id);
+      return h('button', { class: 'card', style: { ...sc(e.subject), width: '100%', textAlign: 'left', display: 'block' }, onclick: () => (!e.date || e.date >= today ? examForm(e) : gradeForm(e)) },
         h('div', { style: { display: 'flex', gap: '14px', alignItems: 'center' } },
-          h('div', { class: 'countbadge' }, d === 0 ? 'Heute' : d > 0 ? d : '–', d > 0 ? h('small', {}, d === 1 ? 'Tag' : 'Tage') : ''),
-          h('div', { class: 'grow', style: { flex: 1 } }, h('div', { style: { fontWeight: 800, fontSize: '18px' } }, `${e.subject} · ${e.kind}`), h('div', { class: 'muted small' }, `${fmtDayLong(e.date)}${e.topics.length ? ` · ${e.topics.length} Themen` : ' · Themen fehlen noch'}`)),
-          e.result ? h('span', { class: 'pill ok' }, `Note ${String(e.result.grade).replace('.', ',')}`) : e.date < today ? h('span', { class: 'pill warn' }, 'Note?') : ''),
-        e.date >= today ? [h('div', { class: 'progress' }, h('i', { style: { width: `${Math.round(p.ratio * 100)}%` } })), h('div', { class: 'muted small', style: { marginTop: '6px' } }, p.total ? `${fmtDur(p.done)} von ${fmtDur(p.total)} gelernt` : 'Noch nichts geplant')] : '');
+          h('div', { class: 'countbadge' }, d === null ? '?' : d === 0 ? 'Heute' : d > 0 ? d : '–', d > 0 ? h('small', {}, d === 1 ? 'Tag' : 'Tage') : d === null ? h('small', {}, 'offen') : ''),
+          h('div', { class: 'grow', style: { flex: 1 } }, h('div', { style: { fontWeight: 800, fontSize: '18px' } }, `${e.subject} · ${e.kind}`), h('div', { class: 'muted small' }, `${e.date ? fmtDayShort(e.date) + (e.time != null ? `, ${fmtTime(e.time)} Uhr` : '') : 'Termin noch offen'}${e.note ? ` · ${e.note}` : ''}`),
+            h('div', { class: 'small', style: { marginTop: '4px', display: 'flex', gap: '6px', flexWrap: 'wrap' } },
+              hasTopics ? h('span', { class: 'pill' }, e.topics.length ? `${e.topics.length} Themen` : 'Themenliste als Datei') : h('span', { class: 'pill warn' }, 'Themen fehlen noch'),
+              nFiles ? h('span', { class: 'pill' }, `${nFiles} ${nFiles === 1 ? 'Datei' : 'Dateien'}`) : '', e.date ? h('span', { class: 'pill' }, `${fmtDur(bud.total)} Lernzeit${bud.manual ? ' · eigene' : ''}`) : '',
+              short ? h('span', { class: 'pill warn' }, `Zeit knapp: ${fmtDur(short.missing)} fehlen`) : '')),
+          e.result ? h('span', { class: 'pill ok' }, `Note ${String(e.result.grade).replace('.', ',')}`) : e.date && e.date < today ? h('span', { class: 'pill warn' }, 'Note?') : ''),
+        e.date && e.date >= today ? [h('div', { class: 'progress' }, h('i', { style: { width: `${Math.round(p.ratio * 100)}%` } })), h('div', { class: 'muted small', style: { marginTop: '6px' } }, p.total ? `${fmtDur(p.done)} gelernt · ${fmtDur(p.open)} noch geplant` : 'Noch nichts geplant')] : '');
     };
     return {
-      body: h('div', {}, up.length ? up.map(card) : h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', {}, 'Keine Arbeit in Sicht'), 'Trag Arbeiten und Tests ein, dann plane ich rückwärts vom Termin.')),
+      body: h('div', {}, up.length ? up.map(card) : undated.length ? '' : h('div', { class: 'list' }, h('div', { class: 'empty' }, h('b', {}, 'Keine Prüfung in Sicht'), 'Trag Klausuren und Tests ein, dann plane ich rückwärts vom Termin.')),
+        undated.length ? [h('h2', {}, 'Termin noch offen'), undated.map(card)] : '',
         past.length ? [h('h2', {}, 'Vorbei'), past.map(card)] : '', gradesBlock(st)),
       fab: fab(() => examForm()),
     };

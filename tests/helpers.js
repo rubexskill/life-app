@@ -14,7 +14,7 @@ export function baseState() {
   return s;
 }
 export function addExam(s, patch = {}) {
-  const e = { id: uid('e'), subject: 'Mathe', date: '2024-12-19', kind: 'Klassenarbeit', topics: ['Brüche', 'Dreisatz', 'Prozent'], material: 'Heft', result: null, ...patch };
+  const e = { id: uid('e'), subject: 'Mathe', date: '2024-12-19', kind: 'Klausur', topics: ['Brüche', 'Dreisatz', 'Prozent'], material: 'Heft', result: null, ...patch };
   s.exams.push(e);
   return e;
 }
