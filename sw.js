@@ -1,6 +1,6 @@
 // Offline-Modus: alle App-Dateien werden beim ersten Öffnen gespeichert.
 // Bei jeder Änderung an Dateien die Versionsnummer erhöhen (VERSION), damit Geräte die neue Fassung laden.
-const VERSION = 'v5';
+const VERSION = 'v6';
 const CACHE = `life-app-${VERSION}`;
 const FILES = [
   './', 'index.html', 'manifest.webmanifest',

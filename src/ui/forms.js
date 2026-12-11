@@ -5,7 +5,7 @@ import {
 import {
   EXAM_KIND_NAMES, BLOCK_TYPES, newExam, ensureSubject, subjectNames, uid, nowParts, addDays, fmtTime, parseTime, fmtDayShort,
   fmtDayLong, fmtDur, analyzeLessonNotes, explainTopic, buildStudyContent, AI_LABEL, addMistake, answerMistake,
-  practiceSet, subjectColor, examBudget, parseStudyPlan, applyStudyPlan,
+  practiceSet, subjectColor, examBudget, parseStudyPlan, applyStudyPlan, startBlockAt, logBlockDone,
 } from '../core/index.js';
 import { getState, update } from '../store.js';
 import { saveImageFile, getImage, saveFiles, deleteFile, openFile, fmtSize } from '../platform/storage.js';
@@ -418,6 +418,55 @@ export function practiceSheet(subject, onDone) {
   });
 }
 
+// ---------- Nachträglich: "Hab schon angefangen um …" / "Hab trotzdem gelernt" ----------
+/** Darf für diesen Block eine echte Zeit nachgetragen werden? (nicht erledigt, nicht in der Zukunft) */
+export function canBackfill(block, now = nowParts()) {
+  return block.status !== 'done' && (block.date < now.date || (block.date === now.date && (block.start <= now.minutes || block.status === 'running' || block.status === 'missed')));
+}
+/** mode 'start': nur Startzeit (Standard: geplante Zeit). mode 'done': Start und Ende. */
+export function retroSheet(block, mode, after) {
+  const now = nowParts();
+  const isToday = block.date === now.date;
+  const startDefault = Math.min(block.startedAt?.minutes ?? block.start, isToday ? now.minutes : 24 * 60 - 1);
+  const endDefault = isToday ? Math.min(block.end, now.minutes) : block.end;
+  openSheet(mode === 'start' ? 'Hab schon angefangen' : 'Hab trotzdem gelernt', (close) => {
+    const st = time(startDefault);
+    const en = time(Math.max(endDefault, startDefault + 1));
+    const hint = h('p', { class: 'hint', style: { margin: '10px 0 0' } });
+    const go = h('button', { class: 'btn primary big', type: 'button' }, mode === 'start' ? 'So eintragen' : 'Als gelernt eintragen');
+    const check = () => {
+      const a = parseTime(st.value || '0:0'), z = parseTime(en.value || '0:0');
+      let ok = true, msg = '';
+      const future = (m) => isToday && m > now.minutes || block.date > now.date;
+      if (mode === 'start') {
+        if (future(a)) { ok = false; msg = 'Die Startzeit liegt in der Zukunft.'; }
+        else if (!future(a + block.minutes)) msg = `Der Block wäre schon zu Ende (${fmtTime(a + block.minutes)}). Er zählt dann als gelernt (${fmtDur(block.minutes)}).`;
+        else msg = `Der Timer läuft ab ${fmtTime(a)}, Ende ${fmtTime(a + block.minutes)}.`;
+      } else if (z <= a) { ok = false; msg = 'Das Ende muss nach dem Start liegen.'; }
+      else if (future(z)) { ok = false; msg = 'Das Ende liegt in der Zukunft.'; }
+      else msg = `Zählt als gelernt: ${fmtDur(z - a)}.`;
+      hint.textContent = msg; hint.style.color = ok ? '' : 'var(--danger)';
+      go.disabled = !ok;
+    };
+    for (const i of [st, en]) for (const ev of ['input', 'change']) i.addEventListener(ev, check);
+    go.onclick = () => {
+      const a = parseTime(st.value), z = parseTime(en.value);
+      const r = update((x) => (mode === 'start' ? startBlockAt(x, block.id, a, nowParts()) : logBlockDone(x, block.id, a, z, nowParts())));
+      close();
+      const nb = getState().blocks.find((b) => b.id === block.id);
+      toast(nb?.status === 'running' ? `Okay, der Block läuft ab ${fmtTime(nb.start)}.` : 'Eingetragen, zählt als gelernt.');
+      after?.(r);
+    };
+    check();
+    return [
+      h('div', { class: 'eyebrow' }, `${block.subject} · geplant ${fmtTime(block.start)}–${fmtTime(block.end)} · ${fmtDur(block.minutes)}`),
+      h('p', { style: { fontWeight: 700, fontSize: '18px', margin: '6px 0 14px' } }, block.title),
+      mode === 'start' ? field('Echter Start (Uhrzeit)', st) : h('div', { class: 'btnrow', style: { marginTop: 0 } }, field('Start', st), field('Ende', en)),
+      hint, go,
+    ];
+  });
+}
+
 // ---------- Block-Details ("Was tun?") ----------
 export async function blockSheet(block) {
   const st = getState();
@@ -428,6 +477,9 @@ export async function blockSheet(block) {
     h('p', { style: { fontWeight: 700, fontSize: '18px', margin: '6px 0 12px' } }, block.title),
     block.topics?.length ? h('div', { class: 'list' }, block.topics.map((t) => h('div', { class: 'row' }, h('span', { class: 'dot', style: { '--sc': `var(--c${subjectColor(st, block.subject)})` } }), h('div', { class: 'grow t' }, t)))) : '',
 
+    canBackfill(block) ? h('div', { class: 'btnrow' },
+      h('button', { class: 'btn soft', type: 'button', onclick: () => { close(); retroSheet(block, 'start'); } }, block.status === 'running' ? 'Echten Start ändern' : 'Hab schon angefangen um …'),
+      block.status === 'running' ? '' : h('button', { class: 'btn soft', type: 'button', onclick: () => { close(); retroSheet(block, 'done'); } }, 'Hab trotzdem gelernt')) : '',
     block.type === 'reserve' ? h('p', { class: 'hint' }, 'Reserve: Hier holst du Verpasstes nach oder schließt Lücken. Ist alles geschafft, wiederhole locker.') : '',
     h('h2', {}, 'Vorschlag ', aiPill()),
     h('div', { class: 'card' }, h('ol', { style: { margin: 0, paddingLeft: '20px' } }, content.items.map((t) => h('li', { style: { margin: '6px 0' } }, t))), h('p', { class: 'muted small' }, content.note)),

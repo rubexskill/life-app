@@ -6,7 +6,7 @@ import {
 } from '../core/index.js';
 import { getState, update, tick, warnings } from '../store.js';
 import {
-  openSheet, blockSheet, practiceSheet, lessonLogForm, examForm, gradeForm, studyPlanSheet, toast,
+  openSheet, blockSheet, retroSheet, canBackfill, practiceSheet, lessonLogForm, examForm, gradeForm, studyPlanSheet, toast,
 } from './forms.js';
 import { checkReminders } from '../platform/notify.js';
 import { go } from './router.js';
@@ -117,6 +117,7 @@ export function todayView() {
       h('button', { class: 'btn big hero-start', onclick: () => doStart(b) }, icon('play', 22), 'Start'),
       h('div', { class: 'btnrow' },
         h('button', { class: 'btn glass sm', onclick: () => blockSheet(b) }, 'Was tun?'),
+        late ? h('button', { class: 'btn glass sm', onclick: () => retroSheet(b, 'start') }, 'Hab schon angefangen um …') : '',
         late ? h('button', { class: 'btn glass sm', onclick: () => { update((s) => declineBlock(s, b.id, nowParts())); toast('Okay, ich plane den Block neu.'); } }, 'Nein, später') : ''));
     return card;
   }
@@ -144,6 +145,7 @@ export function todayView() {
       h('div', { class: 'ringwrap' }, svg, h('div', { class: 'mid' }, cd, sub)),
       h('div', { class: 'btnrow' }, more, h('button', { class: 'btn hero-start', onclick: () => doFinish(b) }, icon('check', 20), 'Fertig')),
       h('div', { class: 'btnrow' }, h('button', { class: 'btn glass sm', onclick: () => blockSheet(b) }, 'Was tun?'),
+        h('button', { class: 'btn glass sm', onclick: () => retroSheet(b, 'start') }, 'Hab schon angefangen um …'),
         b.type === 'errors' ? h('button', { class: 'btn glass sm', onclick: () => practiceSheet(b.subject) }, 'Karten üben') : ''));
   }
 
@@ -152,9 +154,9 @@ export function todayView() {
     const state = b.status;
     const tag = state === 'done' ? h('span', { class: 'check' }, icon('check', 16))
       : state === 'running' ? h('span', { class: 'pill ok' }, 'läuft')
-        : state === 'missed' ? h('span', { class: 'pill' }, b.fixed ? 'verpasst' : 'neu geplant')
+        : state === 'missed' ? h('span', { class: 'pill' }, b.fixed ? 'verpasst · eintragen' : 'neu geplant')
           : h('span', { class: 'muted small' }, fmtDur(b.minutes));
-    return h('button', { class: `row ${state}`, style: sc(b), onclick: () => (state === 'planned' || state === 'running') && blockSheet(b) },
+    return h('button', { class: `row ${state}`, style: sc(b), onclick: () => state !== 'done' && blockSheet(b) },
       h('span', { class: 'time' }, fmtTime(b.start)), h('span', { class: 'bar' }),
       h('div', { class: 'grow' }, h('div', { class: 't' }, b.title), h('div', { class: 's' }, `${b.subject} · ${BLOCK_TYPES[b.type].label}${b.fixed ? ' · fest' : ''}`)), tag);
   }

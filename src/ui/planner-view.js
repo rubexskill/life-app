@@ -55,7 +55,7 @@ export function plannerView(sub, navigate) {
           events.map((e) => h('button', { class: 'row', onclick: () => eventForm(e) }, h('span', { class: 'time' }, fmtTime(e.start)), icon(e.repeat ? 'repeat' : 'cal', 20), h('div', { class: 'grow' }, h('div', { class: 't' }, e.title), h('div', { class: 's' }, `${fmtTime(e.start)}–${fmtTime(e.end)}${e.repeat ? ' · jede Woche' : ''}`)))),
           lessons.length ? h('div', { class: 'row' }, h('span', { class: 'time' }, fmtTime(lessons[0].start)), icon('book', 20), h('div', { class: 'grow' }, h('div', { class: 't' }, 'Schule'), h('div', { class: 's' }, `${lessons.length} Stunden · bis ${fmtTime(lessons.at(-1).end)}`))) : '') : '',
         dayBlocks.length
-          ? h('div', { class: 'list' }, dayBlocks.map((b) => h('button', { class: `row ${b.status}`, style: sc(b.subject), onclick: () => b.status === 'planned' && blockSheet(b) },
+          ? h('div', { class: 'list' }, dayBlocks.map((b) => h('button', { class: `row ${b.status}`, style: sc(b.subject), onclick: () => b.status !== 'done' && blockSheet(b) },
             h('span', { class: 'time' }, fmtTime(b.start)), h('span', { class: 'bar' }),
             h('div', { class: 'grow' }, h('div', { class: 't' }, b.title), h('div', { class: 's' }, `${BLOCK_TYPES[b.type].label} · ${fmtDur(b.minutes)}${b.fixed ? ' · fest' : ''}${b.shortened ? ' · gekürzt' : ''}`)),
             b.status === 'done' ? h('span', { class: 'check' }, icon('check', 16)) : b.status === 'missed' ? h('span', { class: 'pill' }, b.fixed ? 'verpasst' : 'neu geplant') : '')))

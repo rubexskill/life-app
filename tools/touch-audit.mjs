@@ -144,6 +144,33 @@ await noStrayLayer('Heute nach Fertig');
 await tap('Heute: Tab während Toast', '.tab >> nth=1', { wait: 100 });
 await goTab(0);
 
+// ---------- Nachträglich eintragen ("Hab schon angefangen um …" / "Hab trotzdem gelernt") ----------
+await page.evaluate(async () => {
+  const c = await import('/src/core/index.js'); const { update } = await import('/src/store.js');
+  update((s) => {
+    for (const [id, start] of [['rm1', 10 * 60], ['rm2', 11 * 60]]) s.blocks.push({ id, date: '2026-12-11', start, end: start + 45, minutes: 45, status: 'missed', type: 'basics', subject: 'Bio', title: 'Verpasst ' + id, fixed: true, source: 'import', topics: ['Zelle'], ref: {} });
+  }, { plan: false });
+});
+await goTab(0); await page.waitForTimeout(300);
+const stat = (id) => page.evaluate(async (id) => (await import('/src/store.js')).getState().blocks.find((b) => b.id === id)?.status, id);
+await tap('Retro: verpasste Zeile', page.locator('.list .row', { hasText: 'Verpasst rm1' }));
+await page.waitForSelector('.sheet', { timeout: 3000 }).catch(() => note('Tap', 'Retro', 'Block-Dialog öffnet nicht'));
+await hitAudit('Retro: Block-Dialog', '.sheet');
+await tap('Retro: Hab trotzdem gelernt', page.locator('.sheet .btn', { hasText: 'Hab trotzdem gelernt' }));
+await page.waitForTimeout(450);
+await hitAudit('Retro: Gelernt-Sheet', '.sheet');
+await tap('Retro: Eintragen', page.locator('.sheet .btn.primary'));
+if ((await stat('rm1')) !== 'done') note('Tap', 'Retro: Hab trotzdem gelernt', 'Block wurde nicht als erledigt eingetragen');
+await noStrayLayer('Retro nach Eintragen');
+await tap('Retro: verpasste Zeile 2', page.locator('.list .row', { hasText: 'Verpasst rm2' }));
+await tap('Retro: Hab schon angefangen', page.locator('.sheet .btn', { hasText: 'Hab schon angefangen um' }));
+await page.waitForTimeout(450);
+await hitAudit('Retro: Start-Sheet', '.sheet');
+await tap('Retro: So eintragen', page.locator('.sheet .btn.primary'));
+if ((await stat('rm2')) !== 'done') note('Tap', 'Retro: Hab schon angefangen', 'Block (schon vorbei) zählt nicht als gelernt');
+await noStrayLayer('Retro nach Start-Eintrag');
+await tap('Retro: Tab danach', '.tab >> nth=1', { wait: 200 }); await goTab(0);
+
 // ================= LERNPLANER =================
 await goTab(1);
 const chips = ['Plan', 'Arbeiten', 'Stoff', 'Aufgaben', 'Fehler', 'Stundenplan'];

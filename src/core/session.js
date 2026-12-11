@@ -58,11 +58,17 @@ export function extendBlock(state, id, extra, now) {
 export function finishBlock(state, id, now) {
   const b = findBlock(state, id);
   if (!b || b.status !== 'running') return null;
-  b.status = 'done';
-  b.doneAt = { ...now };
   b.actualMin = Math.max(1, Math.min(b.minutes, now.minutes - b.start));
   if (now.minutes < b.end) b.end = Math.max(b.start + 1, now.minutes);
+  completeBlock(state, b, now);
+  return b;
+}
 
+/** Gemeinsamer Abschluss: erledigt markieren, Folgen (Verstehen/Wiederholung/Hausaufgabe), Wiederholungen, Neuplanung. */
+function completeBlock(state, b, now) {
+  b.status = 'done';
+  b.doneAt = { ...now };
+  delete b.missedAt;
   if (b.type === 'understand') {
     for (const l of state.lessonLogs) if (b.ref?.logIds?.includes(l.id)) l.understood = true;
   }
@@ -79,6 +85,45 @@ export function finishBlock(state, id, now) {
   }
   createReviews(state, b, now.date);
   replan(state, now);
+}
+
+/** Ob die Zeit [von, bis] am Tag des Blocks schon vorbei sein kann (nicht in der Zukunft). */
+const notFuture = (b, minutes, now) => b.date < now.date || (b.date === now.date && minutes <= now.minutes);
+
+/**
+ * "Hab schon angefangen um …": echte Startzeit nachtragen (Block ist geplant, verpasst oder läuft).
+ * Läuft der Block ab dieser Zeit noch, läuft er weiter; wäre er schon zu Ende, zählt er als gelernt (volle Blocklänge).
+ */
+export function startBlockAt(state, id, startMin, now) {
+  const b = findBlock(state, id);
+  if (!b || b.status === 'done' || !Number.isFinite(startMin)) return null;
+  if (!notFuture(b, startMin, now)) return null; // Start in der Zukunft geht nicht
+  b.start = startMin;
+  b.end = startMin + b.minutes;
+  b.startedAt = { date: b.date, minutes: startMin };
+  b.retro = true;
+  delete b.missedAt;
+  if (notFuture(b, b.end, now)) { // schon vorbei → zählt als gelernt
+    b.actualMin = b.minutes;
+    completeBlock(state, b, now);
+  } else {
+    b.status = 'running';
+    replan(state, now);
+  }
+  return b;
+}
+
+/** "Hab trotzdem gelernt": Start- und Endzeit nachtragen → erledigt, nicht mehr verpasst. */
+export function logBlockDone(state, id, startMin, endMin, now) {
+  const b = findBlock(state, id);
+  if (!b || b.status === 'done' || !Number.isFinite(startMin) || !Number.isFinite(endMin) || endMin <= startMin) return null;
+  if (!notFuture(b, endMin, now)) return null;
+  b.start = startMin;
+  b.end = endMin;
+  b.startedAt = { date: b.date, minutes: startMin };
+  b.actualMin = endMin - startMin;
+  b.retro = true;
+  completeBlock(state, b, now);
   return b;
 }
 
