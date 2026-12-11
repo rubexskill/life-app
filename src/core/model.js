@@ -9,14 +9,16 @@ export function uid(prefix = 'id') {
   return `${prefix}_${Date.now().toString(36)}${counter.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export function createState() {
+/** seeded:true = einmalige Start-Termine gelten als erledigt (z. B. nach "Alles löschen"). */
+export function createState({ seeded = true } = {}) {
   return {
+    migrations: seeded ? { seedExams202612: true } : {},
     v: STATE_VERSION,
     settings: structuredClone(DEFAULT_SETTINGS),
     subjects: [],      // { name, color }
     timetable: [],     // { id, day:1-7, start, end, subject, room }
     events: [],        // { id, title, date, start, end, repeat:null|'weekly', until, kind }
-    exams: [],         // { id, subject, date, kind, topics:[], material, result:null|{grade,good,bad,imageId} }
+    exams: [],         // { id, subject, kind:'Klausur'|'Test', date|null, time, note, topics:[], topicFiles:[], materials:[], studyMin|null, result }
     topics: [],        // { id, subject, title, date, source, logId }
     lessonLogs: [],    // { id, subject, date, text, imageId, understood }
     homework: [],      // { id, subject, title, due, minutes, imageId, done }
@@ -35,6 +37,8 @@ export function normalizeState(raw) {
   s.settings = { ...base.settings, ...(raw.settings || {}) };
   s.settings.windows = { ...base.settings.windows, ...(raw.settings?.windows || {}) };
   s.settings.leisureOverrides = { ...(raw.settings?.leisureOverrides || {}) };
+  s.settings.examBase = { ...base.settings.examBase, ...(raw.settings?.examBase || {}) };
+  s.migrations = { ...(raw.migrations || {}) }; // alte Daten: Migrationen noch nicht gelaufen
   for (const k of Object.keys(base)) if (s[k] === undefined) s[k] = base[k];
   s.v = STATE_VERSION;
   return s;

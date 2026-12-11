@@ -90,7 +90,7 @@ export function createReviews(state, block, today) {
   const made = [];
   for (const step of REVIEW_STEPS) {
     const due = addDays(today, step);
-    if (exam && due >= exam.date) continue; // nach der Arbeit sinnlos
+    if (exam?.date && due >= exam.date) continue; // nach der Arbeit sinnlos
     const r = { id: uid('r'), subject: block.subject, title, due, step, status: 'open', fromBlock: block.id };
     state.reviews.push(r);
     made.push(r);

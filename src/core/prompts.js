@@ -5,14 +5,18 @@ export function getPrompts(state, now) {
   const out = [];
   const today = now.date;
 
-  // Eine Woche vorher: Themenliste + Material abfragen
+  // Eine Woche vorher: Themenliste + Material abfragen (Text oder Datei zählt)
   for (const e of state.exams) {
+    if (!e.date) continue;
     const d = diffDays(today, e.date);
-    if (d >= 0 && d <= 7 && (!e.topics?.length || !(e.material || '').trim())) {
+    const noTopics = !e.topics?.length && !e.topicFiles?.length;
+    const noMaterial = !e.materials?.length && !(e.material || '').trim();
+    if (d >= 0 && d <= 7 && (noTopics || noMaterial)) {
+      const missing = noTopics && noMaterial ? 'Themenliste und Material' : noTopics ? 'die Themenliste' : 'das Material';
       out.push({
         kind: 'topics', examId: e.id, subject: e.subject,
-        title: `${e.kind} in ${e.subject}: Was kommt dran?`,
-        text: d === 0 ? 'Heute! Trag ein, was drankommt.' : `In ${d} ${d === 1 ? 'Tag' : 'Tagen'}. Trag Themenliste und Material ein, dann plane ich genauer.`,
+        title: `${e.subject} ${e.kind}: Was kommt dran?`,
+        text: d === 0 ? 'Heute! Trag ein, was drankommt.' : `In ${d} ${d === 1 ? 'Tag' : 'Tagen'}. Lade ${missing} hoch (Foto, PDF oder Text), dann plane ich genauer.`,
       });
     }
   }
@@ -30,7 +34,7 @@ export function getPrompts(state, now) {
 
   // Note nach der Arbeit
   for (const e of state.exams) {
-    if (e.date < today && !e.result) {
+    if (e.date && e.date < today && !e.result) {
       out.push({ kind: 'grade', examId: e.id, subject: e.subject, title: `${e.subject}: Note eintragen`, text: `${e.kind} vom ${e.date.split('-').reverse().slice(0, 2).join('.')}. Wie lief es?` });
     }
   }

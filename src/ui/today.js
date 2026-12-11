@@ -90,7 +90,9 @@ export function todayView() {
 
   // ----- Karten -----
   function heroTop(b, label) {
-    return [h('div', { class: 'eyebrow' }, label), h('h2', {}, b.title), h('div', { class: 'meta' }, `${b.subject} · ${fmtTime(b.start)}–${fmtTime(b.end)} · ${fmtDur(b.minutes)}`)];
+    return [h('div', { class: 'eyebrow' }, b.needsTopics ? 'Themen fehlen noch' : label), h('h2', {}, b.title),
+      h('div', { class: 'meta' }, `${b.subject} · ${fmtTime(b.start)}–${fmtTime(b.end)} · ${fmtDur(b.minutes)}`),
+      b.needsTopics ? h('div', { class: 'pending-note' }, icon('alert', 16), 'Platzhalter-Block: Trag unter „Was tun?“ die Themen ein, dann wird er ein echter Lernblock.') : ''];
   }
   const sc = (b) => ({ '--sc': `var(--c${subjectColor(getState(), b.subject)})` });
 
@@ -144,10 +146,11 @@ export function todayView() {
     const tag = state === 'done' ? h('span', { class: 'check' }, icon('check', 16))
       : state === 'running' ? h('span', { class: 'pill ok' }, 'läuft')
         : state === 'missed' ? h('span', { class: 'pill' }, 'neu geplant')
-          : h('span', { class: 'muted small' }, fmtDur(b.minutes));
-    return h('button', { class: `row ${state}`, style: sc(b), onclick: () => (state === 'planned' || state === 'running') && blockSheet(b) },
+          : b.needsTopics ? h('span', { class: 'pill warn' }, 'Themen fehlen')
+            : h('span', { class: 'muted small' }, fmtDur(b.minutes));
+    return h('button', { class: `row ${state} ${b.needsTopics ? 'pending' : ''}`, style: sc(b), onclick: () => (state === 'planned' || state === 'running') && blockSheet(b) },
       h('span', { class: 'time' }, fmtTime(b.start)), h('span', { class: 'bar' }),
-      h('div', { class: 'grow' }, h('div', { class: 't' }, b.title), h('div', { class: 's' }, `${b.subject} · ${BLOCK_TYPES[b.type].label}`)), tag);
+      h('div', { class: 'grow' }, h('div', { class: 't' }, b.title), h('div', { class: 's' }, `${b.subject} · ${BLOCK_TYPES[b.type].label}${b.needsTopics ? ' · Platzhalter' : ''}`)), tag);
   }
 
   function notice(w) {

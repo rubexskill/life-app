@@ -197,3 +197,16 @@ textarea.inp { min-height: 96px; resize: vertical; line-height: 1.4; }
 .step.ok .n { background: var(--ok); color: #fff; } .step.ok { opacity: .6; }
 [hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* Themen fehlen / Platzhalter */
+.row.pending .bar { background: repeating-linear-gradient(180deg, var(--sc, var(--accent)) 0 6px, transparent 6px 10px); }
+.row.pending .t { color: var(--muted); }
+.pending-note { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; padding: 10px 12px; border-radius: 14px; background: rgba(0, 0, 0, .22); font-size: 13px; font-weight: 600; line-height: 1.35; }
+.pending-note svg { flex: none; margin-top: 1px; }
+/* Lernzeit-Box, Dateien */
+.budget .count-sm, .count-sm { font: 800 34px ui-rounded, system-ui; letter-spacing: -.02em; margin-top: 2px; }
+.brow { display: flex; justify-content: space-between; padding: 7px 0; border-top: 1px solid var(--line); font-size: 15px; }
+.check-line { display: flex; align-items: center; gap: 10px; margin: 0 0 14px 4px; font-weight: 600; }
+.check-line input { width: 22px; height: 22px; accent-color: var(--accent-text); }
+.list.files { margin-top: 10px; }
+.photo[disabled] { opacity: .6; }

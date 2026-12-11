@@ -16,6 +16,7 @@ import { addDays, diffDays, weekday, round5, ceil5 } from './dates.js';
 import {
   EXAM_KINDS, HORIZON_DAYS, MIN_BLOCK, MAX_BLOCK, BLOCK_TYPES,
 } from './config.js';
+import { examBudget } from './budget.js';
 import { uid } from './model.js';
 
 // ---------- Hilfen ----------
@@ -271,14 +272,13 @@ export function buildPlan(state, now) {
   }
 
   // ===== 4) Arbeiten & Tests: Rückwärtsplanung =====
-  const exams = state.exams.filter((e) => e.date > today).sort((a, b) => a.date.localeCompare(b.date));
+  const exams = state.exams.filter((e) => e.date && e.date > today).sort((a, b) => a.date.localeCompare(b.date));
   for (const exam of exams) {
-    const kind = EXAM_KINDS[exam.kind] || EXAM_KINDS.Klassenarbeit;
-    const extra = Math.max(0, (exam.topics?.length || 0) - 4) * 20;
-    const total = kind.base + extra;
-    const basicsNeed = round5(total * kind.basics) - doneMin('basics', 'examId', exam.id);
-    const mockNeed = round5(total * kind.mock) - doneMin('mock', 'examId', exam.id);
-    const reserveNeed = doneMin('reserve', 'examId', exam.id) > 0 ? 0 : kind.reserve;
+    const budget = examBudget(state, exam);
+    const kind = EXAM_KINDS[budget.kind];
+    const basicsNeed = budget.basics - doneMin('basics', 'examId', exam.id);
+    const mockNeed = budget.mock - doneMin('mock', 'examId', exam.id);
+    const reserveNeed = doneMin('reserve', 'examId', exam.id) > 0 ? 0 : budget.reserve;
     const openMistakes = state.mistakes.filter((m) => m.subject === exam.subject && !m.mastered).length;
     const errNeed = openMistakes > 0
       ? Math.max(0, Math.min(30, Math.max(15, round5(openMistakes * 3))) - doneMin('errors', 'examId', exam.id))
@@ -376,15 +376,18 @@ export function buildPlan(state, now) {
     const topics = exam.topics || [];
     const basicsBlocks = blocksOfExam.filter((b) => b.type === 'basics').sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
     if (basicsBlocks.length) {
-      const per = Math.max(1, Math.ceil(topics.length / basicsBlocks.length));
+      const n = basicsBlocks.length;
       basicsBlocks.forEach((b, i) => {
-        const sl = topics.slice(i * per, i * per + per);
+        let sl;
+        if (!topics.length) sl = [];
+        else if (topics.length >= n) { const per = Math.ceil(topics.length / n); sl = topics.slice(i * per, i * per + per); if (!sl.length) sl = [topics[i % topics.length]]; }
+        else sl = [topics[i % topics.length]]; // weniger Themen als Blöcke: Themen wiederholen sich (Vertiefen)
         b.topics = sl;
-        b.title = sl.length ? `${exam.subject}: ${sl.join(', ')}` : `Grundlagen · ${exam.subject}`;
+        b.title = sl.length ? `${exam.subject}: ${sl.join(', ')}` : `Grundlagen · ${exam.subject}`; // Kennzeichnung läuft über needsTopics
         if (!sl.length) b.needsTopics = true;
       });
     }
-    for (const b of blocksOfExam.filter((x) => x.type === 'mock')) b.topics = topics.slice();
+    for (const b of blocksOfExam.filter((x) => x.type === 'mock')) { b.topics = topics.slice(); if (!topics.length) b.needsTopics = true; }
 
     const missing = Math.max(0, basicsRem) + Math.max(0, mockRem) + Math.max(0, errRem) + reserveMissing;
     if (missing > 0) {

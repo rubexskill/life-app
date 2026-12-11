@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPlan, replan, leisureFor, addDays, weekday, EXAM_KINDS } from '../src/core/index.js';
+import { buildPlan, replan, leisureFor, addDays, weekday } from '../src/core/index.js';
 import { baseState, addExam, TODAY, now } from './helpers.js';
 
 const overlaps = (a, b) => a.date === b.date && a.start < b.end && b.start < a.end;
@@ -158,8 +158,3 @@ test('Arbeit mit Themenliste verteilt die Themen auf Grundlagen-Blöcke', () => 
   assert.deepEqual([...new Set(all)].sort(), ['A', 'B', 'C', 'D', 'E', 'F']);
 });
 
-test('Vokabeltest hat keine Probearbeit', () => {
-  const s = baseState(); addExam(s, { kind: 'Vokabeltest', subject: 'Englisch', date: '2024-12-16' });
-  assert.equal(buildPlan(s, now()).blocks.filter((b) => b.type === 'mock').length, 0);
-  assert.equal(EXAM_KINDS.Vokabeltest.mock, 0);
-});
